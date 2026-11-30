@@ -23,7 +23,7 @@ rec bench "clear; uv run python scripts/bench.py; sleep 6; echo"
 rec tamper "clear; uv run python -m broker.audit test; sleep 6; echo"
 
 # 4. Runtime policy update without restart (edit policy, same call now blocks)
-rec policy "clear; echo '# live edit: deny web.post for everyone'; sed -i \"s/^  web.post:/  web.post_disabled:/\" policies/policy.yaml; sleep 1; uv run python scripts/demo.py 2>&1 | sed -n '9,13p'; git checkout -- policies/policy.yaml; sleep 4; echo"
+rec policy "clear; VIGIL_AUDIT_LOG=/tmp/vigil-demo-audit.jsonl VIGIL_TRUST_STORE=/tmp/vigil-demo-trust.json uv run python scripts/record/policy_demo.py; sleep 5; echo"
 
 # 5. Bronze Milestone (requires the Sentinel Sandbox kit)
 if command -v sentinel >/dev/null 2>&1; then
