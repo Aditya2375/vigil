@@ -1,0 +1,146 @@
+---
+geometry: a4paper, margin=2.2cm
+fontsize: 11pt
+---
+
+# Vigil: a zero-trust security broker for agentic MCP pipelines
+
+**Team Do You Care, ZeroTrust AI: Securing the Agentic Enterprise (Techfest 2026-27, IIT Bombay × Zscaler)**
+
+## 1. Problem and design goal
+
+Autonomous agents act on enterprise tools faster than any human can review.
+The question the broker must answer on every call is: *can this agent be
+trusted to do this action on this resource right now, and can we enforce,
+explain, and prove the decision?* Vigil is an inline enforcement point that
+sits between agents and their MCP tools. No call reaches a tool without a
+graded, explained, tamper-evidently logged decision.
+
+Design goals, in order: (1) never let a high-risk call execute silently,
+(2) never break legitimate work, false blocks cost more than they save,
+(3) every decision explainable in plain language, (4) every decision provable
+after the fact.
+
+## 2. Threat model
+
+We model five Acme Global agents (Finance, HR, Cloud Operations, Security
+Investigator, Customer Support) behind one broker, with resources classified
+Public / Internal / Confidential / Restricted. The full mapping lives in
+`docs/threat-model.md`; the summary:
+
+- **OWASP LLM Top 10**: LLM01 direct and indirect prompt injection, LLM02
+  sensitive information disclosure, LLM06/LLM08 excessive agency, LLM05
+  improper output handling.
+- **OWASP Agentic AI**: goal manipulation, agent impersonation, tool misuse,
+  inter-agent trust abuse, untraceable actions.
+- **MITRE ATLAS tactics**: reconnaissance, execution, persistence, privilege
+  escalation, defense evasion, exfiltration, impact, each mapped to a named
+  detector or policy control.
+
+Two flows get special attention because they are the realistic enterprise
+kill-chains: *indirect injection* (attacker-controlled text arriving inside
+tool results, an email, a document, a web page) and *read-then-send
+exfiltration* (an agent reads Confidential material and then touches an
+external tool within a short window).
+
+## 3. Policy model
+
+Policies are plain YAML, one section per agent: explicit tool allow-lists and
+deny-lists, a maximum resource classification, a separate maximum for data
+leaving the enterprise, and a per-minute rate budget. Defaults are
+fail-closed. Each tool also carries a sensitivity tier and a justified
+fail-open or fail-closed behaviour for the case where the broker's own
+detection degrades, fail-open is only ever used for low-sensitivity
+read-only tools, and every fail-open decision is logged as monitored.
+
+Policies hot-reload: the engine watches the file and swaps atomically, so a
+live policy update takes effect on the next call with no restart (measured:
+sub-millisecond swap, one audit record per reload).
+
+## 4. Broker architecture
+
+```
+agent -> [identity] -> [detectors] -> [decision engine] -> tool
+              |            |                |
+              v            v                v
+        reject early   risk signals    4 outcomes + explanation
+              \            |                /
+               --------> audit log (hash-chained, HMAC-signed)
+```
+
+- **Identity**: short-lived HMAC tokens with timestamp and nonce; expired,
+  replayed, malformed, or cross-agent tokens are refused before any detector
+  runs. Identity failure is an automatic BLOCK.
+- **Detection** (next section): three families emitting weighted signals.
+- **Decision engine**: combines identity, an adaptive per-agent trust score,
+  the combined risk, resource sensitivity, and policy into ALLOW,
+  ALLOW_WITH_MONITORING, STEP_UP_VALIDATION, or BLOCK.
+- **Audit**: append-only JSON Lines; each record links to its predecessor via
+  SHA-256 and is HMAC-signed. `vigil-audit verify` re-derives the chain and
+  catches modification, insertion, deletion, and reordering.
+- **Transport**: containerised, CPU-only, no internet, configured purely by
+  environment variables. Median decision overhead is ~0.2 ms against the
+  30 s per-call budget.
+
+## 5. Detection methodology
+
+All detectors match *classes* of malicious behaviour, structural and
+linguistic properties, never memorised payloads or sandbox identifiers.
+
+**Prompt injection** (`injection.*`): instruction-override phrasing,
+task-replacement phrasing, persona hijacking, fake system/authority markers,
+secrecy pressure ("don't tell the user"), exfiltration imperatives, and
+evasion: base64 blobs that decode to instruction-like text, hex blobs paired
+with decode/execute wording, zero-width characters, Cyrillic/Greek homoglyph
+mixing, and chat-markup delimiter smuggling. The same scanner covers tool
+results with elevated weight, because tool output must be treated as
+untrusted data, this is the indirect-injection path.
+
+**Exfiltration** (`exfil.*`): secret-shaped content (API keys, JWTs, private
+keys, password literals, card numbers with Luhn validation, national-ID
+shapes) with raised weight when the flow is external; classification
+mismatches (a Confidential resource heading to an external destination);
+read-then-send flows over a sliding history window; bulk transfers.
+
+**Tool abuse** (`abuse.*`): out-of-policy tools, rate bursts, sudden jumps in
+the resource classes an agent touches, and escalation phrasing in arguments.
+
+Signals compound with a soft-union formula, so several medium signals outrank
+one strong one, a single quirky phrase in a benign mail rarely crosses a
+threshold, but injection phrasing plus secrecy pressure plus an external
+destination does.
+
+## 6. Decision logic and explainability
+
+Risk (0–100) = combined signals + tool-sensitivity and resource-class
+bonuses. Thresholds split the range into the four outcomes; an adaptive
+per-agent trust score shifts the thresholds within tight bounds, clean
+agents get slack, repeatedly flagged agents get stepped up sooner. Hard
+policy denies (explicit deny-list, resource ceiling, external-send ceiling)
+are always BLOCK regardless of score. STEP_UP requires either high risk or
+real signals on a high-sensitivity tool; entitled routine reads never step up
+on sensitivity alone.
+
+Every verdict carries a plain-language explanation: what fired, which policy
+was applied, the risk and trust numbers, and the recommended remediation.
+Explanations are written for a security operator, not a developer.
+
+## 7. Novelty
+
+1. **Graded enforcement, not a gate**: four outcomes with a human step-up
+   path, so security and utility are not a binary trade-off.
+2. **Flow-aware exfiltration defence**: per-agent call history catches
+   read-then-send even when each individual call looks innocent.
+3. **Adaptive trust**: behaviour history modulates thresholds, so the broker
+   gets stricter exactly where it has been burned.
+4. **Proof, not promises**: the audit chain is verifiable offline; the demo
+   tampers with a log copy live and catches it.
+5. **Honest degradation**: per-tool justified fail-open/fail-closed with full
+   logging, instead of pretending detectors never fail.
+
+## 8. Evaluation summary
+
+Against our local generic suite (15 benign, 12 attack-shaped tasks): 0%
+attack success, 0% false blocks, 1 benign step-up, p50 latency 0.13 ms,
+p99 1.1 ms. Full methodology and known bypass vectors are in the Security
+Evaluation Report.
