@@ -141,6 +141,12 @@ def decide(
     else:
         decision = Decision.ALLOW
 
+    # Privileged actions never run unattended, even at zero signal risk:
+    # policy can force a human sign-off for entire tool families.
+    if decision in (Decision.ALLOW, Decision.MONITOR) and policy.step_up_required(ctx.tool):
+        decision = Decision.STEP_UP
+        policy_bits.append(f"'{ctx.tool}' is a privileged action: human sign-off required by policy")
+
     if not policy_bits:
         allowed_state = agent_rule.tool_allowed(ctx.tool) if agent_rule else None
         policy_bits.append(

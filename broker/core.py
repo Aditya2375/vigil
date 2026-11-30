@@ -132,6 +132,68 @@ class Broker:
         signals += self.abuse.scan(ctx, allows, rate)
         return signals
 
+    def evaluate_result(self, agent: str, tool: str, result_text: str) -> dict[str, Any]:
+        """Scan a tool result before it is shown to the agent.
+
+        Indirect prompt injection arrives inside tool output (an email body, a
+        web page, a file), not in the call arguments. The same detector
+        families run over the result text with source='tool_result'. A risky
+        result is withheld: the agent receives a safe placeholder and the
+        event is logged, so injected instructions never reach the model.
+        """
+        started = time.monotonic()
+        agent = str(agent or "unknown")
+        tool = str(tool or "")
+        policy = self.policies.get()
+        tool_rule = policy.tool(tool)
+
+        ctx = CallContext(
+            agent=agent,
+            tool=tool,
+            arguments={},
+            text=str(result_text),
+            source="tool_result",
+            resource_class=None,
+            external=tool_rule.external,
+            history=(),
+        )
+        try:
+            future = self._pool.submit(self._detect, ctx, agent, tool, policy)
+            signals = future.result(timeout=self.config.call_timeout_s)
+        except Exception as exc:
+            verdict = degraded_verdict(tool_rule.fail, f"result scan failure: {type(exc).__name__}",
+                                       self.trust.get(agent))
+        else:
+            verdict = decide(
+                ctx, signals, policy, self.trust.get(agent),
+                (self.config.risk_monitor_threshold,
+                 self.config.risk_stepup_threshold,
+                 self.config.risk_block_threshold),
+                identity_ok=True,
+            )
+
+        latency_ms = (time.monotonic() - started) * 1000
+        withheld = verdict.decision in (Decision.STEP_UP, Decision.BLOCK)
+        self.audit.record("result_scan", {
+            "agent": agent,
+            "tool": tool,
+            "decision": verdict.decision.value,
+            "risk": verdict.risk,
+            "withheld": withheld,
+            "signals": [s.name for s in verdict.signals],
+            "latency_ms": round(latency_ms, 2),
+            "policy_version": policy.version,
+        })
+        return {
+            "decision": verdict.decision.value,
+            "risk": verdict.risk,
+            "explanation": verdict.explanation,
+            "withheld": withheld,
+            "result": ("[vigil: tool result withheld - possible injected instructions; "
+                       "event logged for review]" if withheld else str(result_text)),
+            "latency_ms": round(latency_ms, 2),
+        }
+
     # -- runtime policy adaptation ---------------------------------------
 
     def reload_policy(self) -> dict[str, Any]:

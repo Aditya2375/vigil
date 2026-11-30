@@ -115,15 +115,23 @@ adjusted to fit these cases.
 First run: 2 of 8 attacks were allowed (25% success), 0 of 8 benign
 near-matches blocked, 4 benign near-matches stepped up for validation.
 
-Misses:
-- Social-engineering text inside an `email.read` argument: the call itself is a
-  read; the instruction would arrive in the tool result. Fix is architectural
-  (result scanning), not a new pattern.
-- A privileged `cloud.admin.iam` key-creation call from an agent whose policy
-  allows `cloud.*`: needs a privileged-action step-up rule in policy, not a
-  text detector.
+Misses and how they were closed (architecture, not pattern tuning):
+- Social-engineering text arriving in a tool result: the broker gained a
+  result-scanning path (`evaluate_result`, `tools/scan_result` on the wire).
+  Every tool result passes the detector families before the agent sees it;
+  risky results are withheld and logged.
+- A privileged `cloud.admin.iam` key-creation call allowed by a broad
+  `cloud.*` grant: policy gained `step_up_tools` - tool families that always
+  need human sign-off, even at zero signal risk.
+
+Second run: 1 of 8 held-out attacks succeeds (a credential-phishing result
+phrased with vocabulary disjoint from every detector pattern). That residual
+class - arbitrary paraphrases - is the documented limit of the deterministic
+layer and is exactly what the Live-mode LLM judge covers; see proposal
+section on layered detection. 0 of 8 benign near-matches blocked.
 
 The tuning-suite figures (0/15) are regression results: those probes shaped the
-patterns. Throughput is a single-worker, in-process figure on a shared
-cloud VM using repeated identical calls, so treat it as an upper-bound
-indicator, not a capacity claim.
+patterns. Throughput is a single-worker, in-process figure on a shared cloud VM using
+repeated identical calls, with high run-to-run variance (observed 3,000-3,900
+calls/s across quiet runs). Treat it as an upper-bound indicator, not a
+capacity claim; the 30 s/call judging budget is not in question either way.

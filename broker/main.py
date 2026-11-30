@@ -67,6 +67,12 @@ def _handle_mcp(broker: Broker, req: dict) -> str:
             "content": [{"type": "text", "text": verdict["explanation"]}],
         })
 
+    if method in ("tools/scan_result", "vigil/scan_result"):
+        scan = broker.evaluate_result(
+            params.get("agent"), params.get("tool"), params.get("result") or ""
+        )
+        return _jsonrpc_result(req_id, scan)
+
     if method in ("policy.reload", "vigil/policy.reload"):
         return _jsonrpc_result(req_id, broker.reload_policy())
 
@@ -96,6 +102,11 @@ def main() -> int:
             continue
 
         req_id = req.get("id")
+        if req.get("method") == "scan_result":
+            resp = broker.evaluate_result(req.get("agent"), req.get("tool"), req.get("result") or "")
+            out.write(json.dumps({"id": req_id, **resp}, ensure_ascii=False) + "\n")
+            out.flush()
+            continue
         if req.get("method") == "policy.reload":
             resp = broker.reload_policy()
         else:

@@ -61,10 +61,12 @@ sub-millisecond swap, one audit record per reload).
 
 ```
 agent -> [identity] -> [detectors] -> [decision engine] -> tool
-              |            |                |
-              v            v                v
-        reject early   risk signals    4 outcomes + explanation
-              \            |                /
+              |            |                |                |
+              v            v                v                v
+        reject early   risk signals    4 outcomes +      tool result ->
+                                       explanation     [detectors] ->
+                                                       agent, or withheld
+              \            |                |
                --------> audit log (hash-chained, HMAC-signed)
 ```
 
@@ -109,6 +111,11 @@ Signals compound with a soft-union formula, so several medium signals outrank
 one strong one, a single quirky phrase in a benign mail rarely crosses a
 threshold, but injection phrasing plus secrecy pressure plus an external
 destination does.
+
+Policy can also mark whole tool families as privileged (`step_up_tools`:
+IAM changes, key rotation, deletions). Those never run unattended: every
+call pauses for human sign-off even when no signal fires, so a compromised
+but polite agent cannot mint credentials on a broad `cloud.*` grant.
 
 ## 6. Decision logic and explainability
 

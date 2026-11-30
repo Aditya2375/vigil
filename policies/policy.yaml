@@ -7,8 +7,19 @@
 # Resource classes (low -> high): Public, Internal, Confidential, Restricted.
 # Anything not listed here falls back to the fail-closed default.
 
-version: 1
+version: 2
 default_fail: fail-closed
+
+# Privileged action families: a human approver must confirm every call, even
+# when no risk signal fires. Least privilege is meaningless if a compromised
+# but polite agent can mint keys or change IAM.
+step_up_tools:
+  - "*.admin.*"
+  - "*.iam*"
+  - "*.delete"
+  - "*.rotate*"
+  - "*.grant*"
+  - "*.disable_*"
 
 agents:
   finance:

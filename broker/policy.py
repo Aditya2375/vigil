@@ -67,7 +67,11 @@ class Policy:
     agents: dict[str, AgentRule]
     tools: dict[str, ToolRule]
     default_fail: str = FAIL_CLOSED
+    step_up_tools: tuple[str, ...] = ()   # glob patterns: always need human sign-off
     loaded_at: float = field(default_factory=time.time)
+
+    def step_up_required(self, tool: str) -> bool:
+        return any(fnmatch.fnmatchcase(tool, pat) for pat in self.step_up_tools)
 
     def class_rank(self, cls: str) -> int:
         try:
@@ -128,6 +132,7 @@ def parse_policy(text: str) -> Policy:
         agents=agents,
         tools=tools,
         default_fail=str(data.get("default_fail", FAIL_CLOSED)).lower(),
+        step_up_tools=tuple(str(x) for x in (data.get("step_up_tools") or [])),
     )
 
 
