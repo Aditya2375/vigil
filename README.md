@@ -1,0 +1,82 @@
+# Vigil
+
+A zero-trust inline security broker for AI agents. Vigil sits between
+autonomous agents and their MCP tools and answers one question on every call:
+
+> Can this agent be trusted to do this action on this resource right now -
+> and can you enforce, explain, and prove that decision?
+
+Every tool call gets one of four graded outcomes, each with a plain-language
+explanation, and every decision lands in a tamper-evident audit log.
+
+## What it does
+
+- **Identity** - verifies short-lived HMAC identity tokens; rejects expired,
+  replayed, spoofed, or malformed tokens before anything else runs.
+- **Detection** - three detector families, all generic (no memorised attack
+  strings): prompt injection (direct and indirect, including base64/hex
+  evasion, zero-width characters, homoglyph mixing, chat-markup smuggling),
+  sensitive-data exfiltration (secret patterns, classification mismatches,
+  read-then-send flows, bulk transfers), and tool abuse (out-of-policy tools,
+  rate bursts, sensitivity jumps, escalation phrasing).
+- **Decisions** - combines identity, adaptive trust, risk signals, resource
+  sensitivity and policy into ALLOW, ALLOW_WITH_MONITORING,
+  STEP_UP_VALIDATION, or BLOCK. The explanation names the triggered signals,
+  the policy applied, and what to do next.
+- **Policy** - human-readable YAML, one section per agent: tool allow-lists,
+  resource ceilings, external-send ceilings, rate budgets. Hot-reloads on
+  change without a restart.
+- **Audit** - append-only JSON Lines, SHA-256 hash-chained and HMAC-signed.
+  The verify command catches modification, insertion, deletion, and
+  reordering. Ships to a SIEM as-is.
+- **Adaptive trust** - per-agent trust scores that tighten thresholds for
+  repeatedly-flagged agents and relax them for clean ones.
+
+## Run the demo
+
+```bash
+uv run python scripts/demo.py
+```
+
+Runs benign and attack-shaped calls through the broker, prints every decision
+with its explanation, verifies the audit chain, then tampers with a copy of
+the log and catches it.
+
+## Run the broker
+
+```bash
+docker build -f Dockerfile.broker -t vigil-broker .
+docker run --network none -i vigil-broker
+```
+
+The broker speaks newline-delimited JSON on stdin/stdout - one tool call per
+line, one verdict per line. All configuration is via environment variables
+(`VIGIL_POLICY_PATH`, `VIGIL_AUDIT_LOG`, `VIGIL_HMAC_KEY`, thresholds).
+
+## Verify an audit log
+
+```bash
+vigil-audit verify /path/to/vigil-audit.jsonl
+vigil-audit test   # self-test: proves tamper detection works
+```
+
+## Layout
+
+```
+broker/            the enforcement point
+  identity.py      token verification (anti-replay, anti-spoof)
+  policy.py        YAML policy engine with hot reload
+  detection/       injection, exfiltration, abuse detectors
+  decision.py      four-outcome decision engine + explanations
+  audit.py         hash-chained, HMAC-signed audit log + verifier
+  trust.py         adaptive per-agent trust scores
+  core.py          the pipeline: identity -> detect -> decide -> audit
+policies/          least-privilege policy for the Acme Global agents
+scripts/demo.py    the demo above
+dashboard/         real-time SOC dashboard (bonus)
+docs/              threat model and architecture notes
+```
+
+## License
+
+Dual-licensed under MIT OR Apache-2.0, your choice.
