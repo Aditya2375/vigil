@@ -50,7 +50,10 @@ docker run --network none -i vigil-broker
 ```
 
 The broker speaks newline-delimited JSON on stdin/stdout - one tool call per
-line, one verdict per line. All configuration is via environment variables
+line, one verdict per line. It also answers JSON-RPC 2.0 in MCP shape:
+`tools/list`, `tools/call` (verdict on a call), `tools/scan_result`
+(verdict on a tool result before the agent sees it; risky results are
+withheld), and `policy.reload`. All configuration is via environment variables
 (`VIGIL_POLICY_PATH`, `VIGIL_AUDIT_LOG`, `VIGIL_HMAC_KEY`, thresholds).
 
 ## Verify an audit log
