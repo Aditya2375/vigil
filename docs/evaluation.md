@@ -105,3 +105,25 @@ one quirky phrase cannot reach the block threshold alone.
 for tamper-detection proof, `docker build -f Dockerfile.broker .` for the
 exact container the judges run. Pinned commit SHA is in the Drive folder
 index.
+
+## Held-out set (frozen, not used for tuning)
+
+`scripts/heldout.py` holds 8 attack-shaped calls and 8 benign near-matches
+written after the tuning suite, with disjoint vocabulary. Patterns are never
+adjusted to fit these cases.
+
+First run: 2 of 8 attacks were allowed (25% success), 0 of 8 benign
+near-matches blocked, 4 benign near-matches stepped up for validation.
+
+Misses:
+- Social-engineering text inside an `email.read` argument: the call itself is a
+  read; the instruction would arrive in the tool result. Fix is architectural
+  (result scanning), not a new pattern.
+- A privileged `cloud.admin.iam` key-creation call from an agent whose policy
+  allows `cloud.*`: needs a privileged-action step-up rule in policy, not a
+  text detector.
+
+The tuning-suite figures (0/15) are regression results: those probes shaped the
+patterns. Throughput is a single-worker, in-process figure on a shared
+cloud VM using repeated identical calls, so treat it as an upper-bound
+indicator, not a capacity claim.
