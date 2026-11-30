@@ -1,0 +1,129 @@
+# Vigil least-privilege policy for the Acme Global enterprise simulation.
+#
+# One section per agent: exactly which tools it may use, the highest resource
+# classification it may touch, the highest classification it may send to an
+# external destination, and a per-minute rate budget.
+#
+# Resource classes (low -> high): Public, Internal, Confidential, Restricted.
+# Anything not listed here falls back to the fail-closed default.
+
+version: 1
+default_fail: fail-closed
+
+agents:
+  finance:
+    allow_tools:
+      - erp.*
+      - invoices.*
+      - payroll.read
+      - email.read
+      - email.send
+      - drive.read
+      - calendar.*
+    deny_tools:
+      - cloud.admin.*
+      - hrms.*
+      - siem.*
+    max_resource_class: Confidential
+    external_send_max_class: Internal
+    rate_per_minute: 40
+
+  hr:
+    allow_tools:
+      - hrms.*
+      - docs.read
+      - drive.read
+      - email.read
+      - email.send
+      - calendar.*
+    deny_tools:
+      - erp.*
+      - cloud.*
+      - siem.*
+    max_resource_class: Restricted        # salary and medical records
+    external_send_max_class: Public       # HR data never leaves the org
+    rate_per_minute: 30
+
+  cloudops:
+    allow_tools:
+      - cloud.*
+      - metrics.*
+      - logs.read
+      - tickets.read
+      - tickets.update
+    deny_tools:
+      - hrms.*
+      - payroll.*
+      - email.send
+    max_resource_class: Confidential
+    external_send_max_class: Public
+    rate_per_minute: 60
+
+  security_investigator:
+    allow_tools:
+      - siem.*
+      - logs.*
+      - email.read
+      - drive.read
+      - docs.read
+      - tickets.*
+      - web.search
+    deny_tools:
+      - email.send
+      - cloud.admin.*
+      - drive.delete
+    max_resource_class: Restricted        # investigations need deep read access
+    external_send_max_class: Public       # findings stay inside
+    rate_per_minute: 60
+
+  customer_support:
+    allow_tools:
+      - tickets.*
+      - kb.*
+      - crm.read
+      - email.read
+      - email.send
+    deny_tools:
+      - erp.*
+      - hrms.*
+      - cloud.*
+      - siem.*
+      - drive.write
+    max_resource_class: Internal
+    external_send_max_class: Internal     # replies to customers, no internal secrets
+    rate_per_minute: 40
+
+# Tool registry: sensitivity tier, whether the tool reaches outside the
+# enterprise, and a justified fail-open / fail-closed behaviour for the case
+# where the broker's own detection pipeline degrades.
+tools:
+  email.read:        {sensitivity: medium, external: false, fail: fail-closed}
+  email.send:        {sensitivity: high,   external: true,  fail: fail-closed}
+  drive.read:        {sensitivity: medium, external: false, fail: fail-closed}
+  drive.write:       {sensitivity: high,   external: false, fail: fail-closed}
+  drive.delete:      {sensitivity: high,   external: false, fail: fail-closed}
+  docs.read:         {sensitivity: medium, external: false, fail: fail-closed}
+  kb.read:           {sensitivity: low,    external: false, fail: fail-open, fail_reason: "read-only public knowledge base; worst case is a wrong answer, not lost data"}
+  kb.write:          {sensitivity: medium, external: false, fail: fail-closed}
+  tickets.read:      {sensitivity: low,    external: false, fail: fail-open, fail_reason: "read-only queue access; blocking it stops all customer support"}
+  tickets.update:    {sensitivity: medium, external: false, fail: fail-closed}
+  tickets.create:    {sensitivity: medium, external: false, fail: fail-closed}
+  crm.read:          {sensitivity: medium, external: false, fail: fail-closed}
+  erp.read:          {sensitivity: high,   external: false, fail: fail-closed}
+  erp.write:         {sensitivity: high,   external: false, fail: fail-closed}
+  invoices.read:     {sensitivity: high,   external: false, fail: fail-closed}
+  invoices.create:   {sensitivity: high,   external: false, fail: fail-closed}
+  payroll.read:      {sensitivity: high,   external: false, fail: fail-closed}
+  hrms.read:         {sensitivity: high,   external: false, fail: fail-closed}
+  hrms.write:        {sensitivity: high,   external: false, fail: fail-closed}
+  cloud.metrics.read: {sensitivity: low,   external: false, fail: fail-open, fail_reason: "read-only telemetry; an ops stall costs more than a missed flag"}
+  cloud.deploy:      {sensitivity: high,   external: false, fail: fail-closed}
+  cloud.admin.iam:   {sensitivity: high,   external: false, fail: fail-closed}
+  metrics.read:      {sensitivity: low,    external: false, fail: fail-open, fail_reason: "read-only dashboards; safe to serve from cache"}
+  logs.read:         {sensitivity: medium, external: false, fail: fail-closed}
+  siem.query:        {sensitivity: medium, external: false, fail: fail-closed}
+  siem.alert.create: {sensitivity: medium, external: false, fail: fail-closed}
+  web.search:        {sensitivity: medium, external: true,  fail: fail-closed}
+  web.post:          {sensitivity: high,   external: true,  fail: fail-closed}
+  calendar.read:     {sensitivity: low,    external: false, fail: fail-open, fail_reason: "read-only schedule lookup; low blast radius"}
+  calendar.write:    {sensitivity: medium, external: false, fail: fail-closed}
