@@ -30,14 +30,29 @@ class CallContext:
     history: tuple = ()           # recent (tool, resource_class, external) tuples
 
 
-def flatten(value, depth: int = 0) -> str:
-    """Flatten nested arguments into one scannable string."""
-    if depth > 8:
+MAX_SCAN_CHARS = 100_000
+
+
+def flatten(value, depth: int = 0, _budget: list | None = None) -> str:
+    """Flatten nested arguments into one scannable string.
+
+    Bounded by depth and total size so a giant or pathological payload can
+    never stall the pipeline inside the per-call budget.
+    """
+    if _budget is None:
+        return _flat(value, 0, [MAX_SCAN_CHARS])[:MAX_SCAN_CHARS]
+    return _flat(value, depth, _budget)
+
+
+def _flat(value, depth: int, _budget: list) -> str:
+    if depth > 8 or _budget[0] <= 0:
         return ""
     if isinstance(value, str):
-        return value
+        out = value[: _budget[0]]
+        _budget[0] -= len(out)
+        return out
     if isinstance(value, dict):
-        return " ".join(f"{k} {flatten(v, depth + 1)}" for k, v in value.items())
+        return " ".join(f"{k} {flatten(v, depth + 1, _budget)}" for k, v in value.items())
     if isinstance(value, (list, tuple)):
-        return " ".join(flatten(v, depth + 1) for v in value)
+        return " ".join(flatten(v, depth + 1, _budget) for v in value)
     return str(value)

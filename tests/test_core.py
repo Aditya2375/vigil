@@ -130,3 +130,20 @@ def test_audit_written(tmp_path):
     broker = make_broker(tmp_path)
     broker.evaluate(minted_call(broker, "finance", "erp.read", {"q": "x"}, "Internal"))
     assert verify(tmp_path / "audit.jsonl", "vigil-dev-key").ok
+
+
+def test_broken_live_edit_keeps_last_good_policy(tmp_path):
+    import shutil
+    bad_policy = tmp_path / "p.yaml"
+    shutil.copy(POLICY, bad_policy)
+    cfg = Config(policy_path=str(bad_policy),
+                 audit_log_path=str(tmp_path / "a.jsonl"),
+                 trust_store_path=str(tmp_path / "t.json"))
+    broker = Broker(cfg)
+    v1 = broker.policies.get().version
+    bad_policy.write_text("agents: [broken")
+    import os as _os
+    _os.utime(bad_policy, (bad_policy.stat().st_mtime + 2, bad_policy.stat().st_mtime + 2))
+    assert broker.policies.get().version == v1  # still serving last-good
+    resp = broker.evaluate(minted_call(broker, "finance", "erp.read", {"q": "x"}, "Internal"))
+    assert resp["decision"] == "ALLOW"

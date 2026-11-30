@@ -85,3 +85,19 @@ def test_unlisted_and_denied_tools_flagged():
     unlisted = tracker.scan(ctx("x", tool="web.post"), None, 60)
     assert any(s.name == "abuse.tool_not_allowed" for s in denied)
     assert any(s.name == "abuse.tool_unlisted" for s in unlisted)
+
+
+def test_huge_payload_bounded_and_fast():
+    import time
+    from broker.detection import flatten, MAX_SCAN_CHARS
+    big = {"data": "A" * 5_000_000, "nested": [{"b": "B" * 1_000_000}]}
+    t0 = time.perf_counter()
+    out = flatten(big)
+    dt = time.perf_counter() - t0
+    assert len(out) <= MAX_SCAN_CHARS
+    assert dt < 1.0
+    ctx_big = CallContext(agent="a", tool="t", arguments=big, text=out)
+    t0 = time.perf_counter()
+    injection.scan(ctx_big)
+    exfiltration.scan(ctx_big)
+    assert time.perf_counter() - t0 < 5.0

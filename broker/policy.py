@@ -151,14 +151,21 @@ class PolicyEngine:
         self._callbacks.append(callback)
 
     def get(self) -> Policy:
-        """Return the current policy, reloading first if the file changed."""
+        """Return the current policy, reloading first if the file changed.
+
+        A broken live edit never takes the broker down: the last-good policy
+        keeps serving and the bad file is retried on the next call.
+        """
         try:
             mtime = self.path.stat().st_mtime
         except OSError:
             with self._lock:
                 return self._policy
         if mtime > self._mtime:
-            self.reload()
+            try:
+                self.reload()
+            except (PolicyError, OSError, yaml.YAMLError):
+                self._mtime = mtime  # do not spin on a broken file
         with self._lock:
             return self._policy
 

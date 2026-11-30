@@ -127,7 +127,7 @@ def decide(
 
     # Adaptive trust shifts thresholds: trusted agents get slack, flagged
     # agents get tightened thresholds (bounded so policy intent stays intact).
-    shift = int((70 - trust) / 7)          # trust 35 -> +5 stricter, 98 -> -4 looser
+    shift = max(-8, min(8, int((70 - trust) / 7)))  # bounded: trust never rewrites policy intent
     monitor_t = max(10, monitor_t - shift)
     stepup_t = max(monitor_t + 5, stepup_t - shift)
     block_t = max(stepup_t + 5, block_t - shift)
