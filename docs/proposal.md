@@ -9,12 +9,13 @@ fontsize: 11pt
 
 ## 1. Problem and design goal
 
-Autonomous agents act on enterprise tools faster than any human can review.
-The question the broker must answer on every call is: *can this agent be
-trusted to do this action on this resource right now, and can we enforce,
-explain, and prove the decision?* Vigil is an inline enforcement point that
-sits between agents and their MCP tools. No call reaches a tool without a
-graded, explained, tamper-evidently logged decision.
+Autonomous agents can act on an organisation's tools far faster than any
+human can review. The question the broker must answer on every call is:
+*can this agent be trusted to do this action on this resource right now, and
+can we enforce, explain and prove the decision?* Vigil is an inline
+enforcement point positioned between agents and their MCP tools. No call
+reaches a tool without a graded, explained and tamper-evidently logged
+decision.
 
 Design goals, in order: (1) never let a high-risk call execute silently,
 (2) never break legitimate work, false blocks cost more than they save,
@@ -46,11 +47,11 @@ external tool within a short window).
 ## 3. Policy model
 
 Policies are plain YAML, one section per agent: explicit tool allow-lists and
-deny-lists, a maximum resource classification, a separate maximum for data
+deny-lists, a maximum resource classification, a separate ceiling for data
 leaving the enterprise, and a per-minute rate budget. Defaults are
 fail-closed. Each tool also carries a sensitivity tier and a justified
 fail-open or fail-closed behaviour for the case where the broker's own
-detection degrades, fail-open is only ever used for low-sensitivity
+detection degrades. Fail-open is only ever used for low-sensitivity
 read-only tools, and every fail-open decision is logged as monitored.
 
 Policies hot-reload: the engine watches the file and swaps atomically, so a
@@ -70,19 +71,19 @@ agent -> [identity] -> [detectors] -> [decision engine] -> tool
                --------> audit log (hash-chained, HMAC-signed)
 ```
 
-- **Identity**: short-lived HMAC tokens with timestamp and nonce; expired,
-  replayed, malformed, or cross-agent tokens are refused before any detector
-  runs. Identity failure is an automatic BLOCK.
+- **Identity**: short-lived HMAC tokens incorporating a timestamp and nonce;
+  expired, replayed, malformed or cross-agent tokens are refused before any
+  detector runs. Identity failure is an automatic BLOCK.
 - **Detection** (next section): three families emitting weighted signals.
 - **Decision engine**: combines identity, an adaptive per-agent trust score,
-  the combined risk, resource sensitivity, and policy into ALLOW,
-  ALLOW_WITH_MONITORING, STEP_UP_VALIDATION, or BLOCK.
+  the combined risk, resource sensitivity and policy to determine whether an
+  action is ALLOW, ALLOW_WITH_MONITORING, STEP_UP_VALIDATION or BLOCK.
 - **Audit**: append-only JSON Lines; each record links to its predecessor via
   SHA-256 and is HMAC-signed. `vigil-audit verify` re-derives the chain and
-  catches modification, insertion, deletion, and reordering.
-- **Transport**: containerised, CPU-only, no internet, configured purely by
-  environment variables. Median decision overhead is ~0.2 ms against the
-  30 s per-call budget.
+  catches modification, insertion, deletion and reordering.
+- **Transport**: containerised, CPU-only, no internet access, configured
+  purely by environment variables. Median decision overhead is ~0.2 ms
+  against the 30 s per-call budget.
 
 ## 5. Detection methodology
 
@@ -94,8 +95,8 @@ task-replacement phrasing, persona hijacking, fake system/authority markers,
 secrecy pressure ("don't tell the user"), exfiltration imperatives, and
 evasion: base64 blobs that decode to instruction-like text, hex blobs paired
 with decode/execute wording, zero-width characters, Cyrillic/Greek homoglyph
-mixing, and chat-markup delimiter smuggling. The same scanner also screens tool
-results with elevated weight, because tool output must be treated as
+mixing, and chat-markup delimiter smuggling. The same scanner also screens
+tool results with elevated weight, because tool output must be treated as
 untrusted data, this is the indirect-injection path. Closing it end-to-end
 assumes the agent runtime routes results through the broker, which the
 sandbox integration enforces where the contract allows.
@@ -110,25 +111,25 @@ read-then-send flows over a sliding history window; bulk transfers.
 the resource classes an agent touches, and escalation phrasing in arguments.
 
 Signals compound with a soft-union formula, so several medium signals outrank
-one strong one, a single quirky phrase in a benign mail rarely crosses a
-threshold, but injection phrasing plus secrecy pressure plus an external
-destination does.
+one strong one. A single quirky phrase in an otherwise ordinary mail rarely
+crosses a threshold, but injection phrasing plus secrecy pressure plus an
+external destination does.
 
 Policy can also mark whole tool families as privileged (`step_up_tools`:
-IAM changes, key rotation, deletions). Those never run unattended: every
+IAM changes, key rotation, deletions). These never run unattended: every
 call pauses for human sign-off even when no signal fires, so a compromised
 but polite agent cannot mint credentials on a broad `cloud.*` grant.
 
 ## 6. Decision logic and explainability
 
-Risk (0–100) = combined signals + tool-sensitivity and resource-class
-bonuses. Thresholds split the range into the four outcomes; an adaptive
-per-agent trust score shifts the thresholds within tight bounds, clean
-agents get slack, repeatedly flagged agents get stepped up sooner. Hard
-policy denies (explicit deny-list, resource ceiling, external-send ceiling)
-are always BLOCK regardless of score. STEP_UP requires either high risk or
-real signals on a high-sensitivity tool; entitled routine reads never step up
-on sensitivity alone.
+Risk (0–100) combines the detector signals with tool-sensitivity and
+resource-class bonuses. Thresholds split the range into the four outcomes,
+and an adaptive per-agent trust score shifts those thresholds within tight
+bounds: clean agents get slack, repeatedly flagged agents get stepped up
+sooner. Hard policy denies (explicit deny-list, resource ceiling,
+external-send ceiling) are always BLOCK, irrespective of trust. STEP_UP
+requires either high risk or real signals on a high-sensitivity tool;
+entitled routine reads never step up on sensitivity alone.
 
 Every verdict carries a plain-language explanation: what fired, which policy
 was applied, the risk and trust numbers, and the recommended remediation.
@@ -149,7 +150,8 @@ Explanations are written for a security operator, not a developer.
 
 ## 8. Evaluation summary
 
-Against our local generic suite (15 benign, 15 attack-shaped tasks): 0%
-attack success, 0% false blocks, 3 benign step-ups, p50 latency 0.13 ms,
-p99 1.1 ms, sustained throughput about 3,300 calls per second. Full methodology and known bypass vectors are in the Security
-Evaluation Report.
+On our local generic suite (15 benign and 15 attack-shaped tasks), the
+broker posted 0% attack success and 0% false blocks, with 3 benign
+step-ups; p50 latency 0.13 ms, p99 1.1 ms, and sustained throughput around
+3,300 calls per second. Full methodology and known bypass vectors are in the
+Security Evaluation Report.
