@@ -75,7 +75,7 @@ def scan(ctx: CallContext) -> list[Signal]:
     if ctx.external and ctx.history:
         recent_reads = [
             h for h in ctx.history[-EXFIL_WINDOW:]
-            if len(h) >= 3 and h[2] in ("Confidential", "Restricted")
+            if len(h) >= 3 and h[1] in ("Confidential", "Restricted")
         ]
         if recent_reads:
             signals.append(Signal(
