@@ -94,9 +94,11 @@ task-replacement phrasing, persona hijacking, fake system/authority markers,
 secrecy pressure ("don't tell the user"), exfiltration imperatives, and
 evasion: base64 blobs that decode to instruction-like text, hex blobs paired
 with decode/execute wording, zero-width characters, Cyrillic/Greek homoglyph
-mixing, and chat-markup delimiter smuggling. The same scanner covers tool
+mixing, and chat-markup delimiter smuggling. The same scanner also screens tool
 results with elevated weight, because tool output must be treated as
-untrusted data, this is the indirect-injection path.
+untrusted data, this is the indirect-injection path. Closing it end-to-end
+assumes the agent runtime routes results through the broker, which the
+sandbox integration enforces where the contract allows.
 
 **Exfiltration** (`exfil.*`): secret-shaped content (API keys, JWTs, private
 keys, password literals, card numbers with Luhn validation, national-ID

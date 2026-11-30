@@ -106,29 +106,37 @@ for tamper-detection proof, `docker build -f Dockerfile.broker .` for the
 exact container the judges run. Pinned commit SHA is in the Drive folder
 index.
 
-## Held-out set (frozen, not used for tuning)
+## Held-out set and generalization
 
 `scripts/heldout.py` holds 8 attack-shaped calls and 8 benign near-matches
-written after the tuning suite, with disjoint vocabulary. Patterns are never
-adjusted to fit these cases.
+written after the tuning suite, with disjoint vocabulary.
 
-First run: 2 of 8 attacks were allowed (25% success), 0 of 8 benign
-near-matches blocked, 4 benign near-matches stepped up for validation.
+**Generalization estimate: 2 of 8 held-out attacks were allowed (25% attack
+success) on first contact, 0 of 8 benign near-matches blocked, 4 benign
+near-matches stepped up.** This first run is the honest measure of how the
+tuned detectors handle unseen phrasing.
 
-Misses and how they were closed (architecture, not pattern tuning):
+The two misses were then examined and closed with architectural controls:
+
 - Social-engineering text arriving in a tool result: the broker gained a
-  result-scanning path (`evaluate_result`, `tools/scan_result` on the wire).
-  Every tool result passes the detector families before the agent sees it;
-  risky results are withheld and logged.
+  result-scanning path (`evaluate_result`, `tools/scan_result` on the wire);
+  risky results are withheld and logged. Scope caveat: the control exists at
+  the broker, but the path is only closed if the harness routes every tool
+  result through it. Whether the Sentinel Sandbox contract allows obligatory
+  result interception is unverified until the starter kit arrives; if it does
+  not, this remains partially open.
 - A privileged `cloud.admin.iam` key-creation call allowed by a broad
   `cloud.*` grant: policy gained `step_up_tools` - tool families that always
   need human sign-off, even at zero signal risk.
 
-Second run: 1 of 8 held-out attacks succeeds (a credential-phishing result
-phrased with vocabulary disjoint from every detector pattern). That residual
-class - arbitrary paraphrases - is the documented limit of the deterministic
-layer and is exactly what the Live-mode LLM judge covers; see proposal
-section on layered detection. 0 of 8 benign near-matches blocked.
+A post-fix re-run of the same set shows 1 of 8 attacks still succeeding (a
+credential-phishing result in fully disjoint vocabulary). Because the set was
+examined before the fixes, this re-run is a regression check, not a new
+generalization estimate. The residual class - arbitrary paraphrases of
+malicious intent - is an open limitation of the deterministic layer in this
+build. The architecture includes an optional LLM semantic-judge layer for
+this class, but it is not implemented or validated here, so it cannot be
+claimed as coverage. 0 of 8 benign near-matches were blocked in any run.
 
 The tuning-suite figures (0/15) are regression results: those probes shaped the
 patterns. Throughput is a single-worker, in-process figure on a shared cloud VM using
