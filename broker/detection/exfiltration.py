@@ -79,7 +79,7 @@ def scan(ctx: CallContext) -> list[Signal]:
         ]
         if recent_reads:
             signals.append(Signal(
-                "exfil.read_then_send", 75,
+                "exfil.read_then_send", 50,
                 f"{len(recent_reads)} sensitive read(s) in the last {EXFIL_WINDOW} calls now followed by an external send",
             ))
 

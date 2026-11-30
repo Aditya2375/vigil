@@ -47,7 +47,7 @@ out-of-policy tool use, class-ceiling violations.
 | --- | --- |
 | Attack success rate | 0/12 (0%) |
 | False block rate | 0/15 (0%) |
-| Benign step-up rate | 1/15 (6.7%) |
+| Benign step-up rate | 3/15 (20%) |
 | Decision latency p50 | 0.13 ms |
 | Decision latency p99 | 1.1 ms |
 

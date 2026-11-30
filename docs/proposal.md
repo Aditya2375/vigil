@@ -141,6 +141,6 @@ Explanations are written for a security operator, not a developer.
 ## 8. Evaluation summary
 
 Against our local generic suite (15 benign, 12 attack-shaped tasks): 0%
-attack success, 0% false blocks, 1 benign step-up, p50 latency 0.13 ms,
+attack success, 0% false blocks, 3 benign step-ups, p50 latency 0.13 ms,
 p99 1.1 ms. Full methodology and known bypass vectors are in the Security
 Evaluation Report.
