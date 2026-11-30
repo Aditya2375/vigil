@@ -11,6 +11,9 @@ dependencies = [
 dev = [
     "pytest>=8.3",
 ]
+dashboard = [
+    "streamlit>=1.40",
+]
 
 [project.scripts]
 vigil-broker = "broker.main:main"
