@@ -1,0 +1,8 @@
+{"version": 2, "width": 132, "height": 34, "timestamp": 1796018450, "env": {"SHELL": null, "TERM": "xterm"}}
+[0.004166, "o", "\u001b[H\u001b[2J\u001b[3J"]
+[0.045335, "o", "  PASS  clean log verifies\r\n"]
+[0.045461, "o", "  PASS  modification detected\r\n"]
+[0.045516, "o", "  PASS  deletion detected\r\n"]
+[0.045547, "o", "  PASS  insertion detected\r\n"]
+[0.046296, "o", "  PASS  reordering detected\r\nAUDIT SELF-TEST: PASS\r\n"]
+[6.053842, "o", "\r\n"]
