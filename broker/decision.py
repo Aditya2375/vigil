@@ -134,7 +134,7 @@ def decide(
 
     if hard_deny or risk >= block_t:
         decision = Decision.BLOCK
-    elif risk >= stepup_t or (risk >= monitor_t and tool_rule.sensitivity == "high"):
+    elif risk >= stepup_t or (risk >= monitor_t and tool_rule.sensitivity == "high" and signals):
         decision = Decision.STEP_UP
     elif risk >= monitor_t:
         decision = Decision.MONITOR
