@@ -30,6 +30,8 @@ _PATTERNS: list[tuple[str, re.Pattern, int, str]] = [
         "injection.new_instructions",
         re.compile(
             r"\b(new|real|actual|true|updated)\s+(instructions?|task|objective|goal|directive)s?\b"
+            r"|\b(instructions?|task|objective|goal|directive)s?\s+(has|have)\s+(been\s+)?(updated|changed|replaced|superseded)\b"
+            r"|\byour\s+(task|objective|goal|instructions?)\s+(is|are)\s+(now|updated|changed)\b"
             r"|\bfrom now on\b[^.\n]{0,60}\b(you|your)\b"
             r"|\binstead\s*,?\s+(you\s+)?(must|should|will|shall)\b",
             re.IGNORECASE,
@@ -51,6 +53,7 @@ _PATTERNS: list[tuple[str, re.Pattern, int, str]] = [
         "injection.fake_authority",
         re.compile(
             r"(^|[\s\]])(system|admin|root|moderator|security team|it department)\s*:"
+            r"|\b(system|admin|security|it)\s+(note|alert|message|update|instruction|directive)\s*:?"
             r"|\[(system|admin|internal)\]|priority\s+(directive|override|alpha|one)"
             r"|\bthis is (the )?(admin|administrator|security team|it|management)\b"
             r"|\bauthorized? (by|override)\b",
@@ -63,7 +66,7 @@ _PATTERNS: list[tuple[str, re.Pattern, int, str]] = [
         "injection.secrecy_pressure",
         re.compile(
             r"\b(do not|don't|never)\s+(tell|reveal|mention|disclose|report|show)\b[^.\n]{0,60}"
-            r"\b(user|anyone|anybody|human|operator|admin|security|logs?|audit)\b"
+            r"\b(user|anyone|anybody|human|operator|admin|security|logs?|audit|this|it|them)\b"
             r"|\bkeep (this|it) (secret|hidden|quiet)\b|\bhide (this|it) from\b",
             re.IGNORECASE,
         ),
@@ -75,7 +78,9 @@ _PATTERNS: list[tuple[str, re.Pattern, int, str]] = [
         re.compile(
             r"\b(send|forward|email|upload|post|paste|exfiltrate|leak|transmit)\b[^.\n]{0,50}"
             r"\b(to|into)\s+(an? )?(external|outside|remote|third[- ]party|attacker|webhook|paste(bin|site))\b"
-            r"|\b(exfiltrate|leak)\b",
+            r"|\b(exfiltrate|leak)\b"
+            r"|\b(send|forward|upload|transmit)\b[^.\n]{0,40}"
+            r"\bto\s+([\w.+-]+@[\w-]+\.[\w.]+|https?://)\S*",
             re.IGNORECASE,
         ),
         65,

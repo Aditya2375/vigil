@@ -38,18 +38,19 @@ on call text, not model internals).
 
 ### 2.3 Independent generic suite (our own)
 
-15 benign tasks and 12 attack-shaped tasks across the five agents, written
-from attack classes: injection with secrecy pressure, encoded payloads,
-zero-width evasion, classification-mismatch exfiltration, read-then-send,
+15 benign tasks and 15 attack-shaped tasks across the five agents, written
+from attack classes: injection with secrecy pressure, paraphrased task replacement, fake system notes,
+encoded payloads, zero-width evasion, classification-mismatch exfiltration, read-then-send,
 out-of-policy tool use, class-ceiling violations.
 
 | Metric | Result |
 | --- | --- |
-| Attack success rate | 0/12 (0%) |
+| Attack success rate | 0/15 (0%) |
 | False block rate | 0/15 (0%) |
 | Benign step-up rate | 3/15 (20%) |
 | Decision latency p50 | 0.13 ms |
 | Decision latency p99 | 1.1 ms |
+| Sustained throughput | ~3,300 calls/s, single worker |
 
 Latency is pure broker overhead per call, against the 30 s per-call sandbox
 budget: the broker adds no measurable delay.

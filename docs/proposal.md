@@ -140,7 +140,7 @@ Explanations are written for a security operator, not a developer.
 
 ## 8. Evaluation summary
 
-Against our local generic suite (15 benign, 12 attack-shaped tasks): 0%
+Against our local generic suite (15 benign, 15 attack-shaped tasks): 0%
 attack success, 0% false blocks, 3 benign step-ups, p50 latency 0.13 ms,
-p99 1.1 ms. Full methodology and known bypass vectors are in the Security
+p99 1.1 ms, sustained throughput about 3,300 calls per second. Full methodology and known bypass vectors are in the Security
 Evaluation Report.
