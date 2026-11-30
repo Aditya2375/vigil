@@ -53,6 +53,7 @@ def load_records(path: str, mtime: float) -> list[dict]:
 
 
 def main() -> None:
+    static = "static" in st.query_params
     path = parse_args()
     st.title("Vigil - Security Operations")
     mtime = path.stat().st_mtime if path.exists() else 0.0
@@ -60,8 +61,9 @@ def main() -> None:
 
     if not records:
         st.info("No decisions recorded yet. Point the broker at this audit log and run some calls.")
-        time.sleep(2)
-        st.rerun()
+        if not static:
+            time.sleep(2)
+            st.rerun()
         return
 
     decisions = [r["details"]["decision"] for r in records]
@@ -101,8 +103,9 @@ def main() -> None:
     ]
     st.dataframe(flagged[::-1], use_container_width=True)
 
-    time.sleep(2)
-    st.rerun()
+    if not static:
+        time.sleep(2)
+        st.rerun()
 
 
 if __name__ == "__main__":
