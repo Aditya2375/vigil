@@ -14,20 +14,20 @@ rec() {  # rec <name> <commands>
 }
 
 # 1. Live interception: prompt injection and exfiltration
-rec injection "clear; uv run python scripts/demo.py 2>&1 | head -22; sleep 6"
+rec injection "clear; uv run python scripts/demo.py 2>&1 | head -22; sleep 6; echo"
 
 # 2. Benchmark: real metrics from the generic suite
-rec bench "clear; uv run python scripts/bench.py; sleep 6"
+rec bench "clear; uv run python scripts/bench.py; sleep 6; echo"
 
 # 3. Tamper detection, live
-rec tamper "clear; uv run python -m broker.audit test; sleep 6"
+rec tamper "clear; uv run python -m broker.audit test; sleep 6; echo"
 
 # 4. Runtime policy update without restart (edit policy, same call now blocks)
-rec policy "clear; echo '# live edit: deny web.post for everyone'; sed -i \"s/^  web.post:/  web.post_disabled:/\" policies/policy.yaml; sleep 1; uv run python scripts/demo.py 2>&1 | sed -n '9,13p'; git checkout -- policies/policy.yaml; sleep 4"
+rec policy "clear; echo '# live edit: deny web.post for everyone'; sed -i \"s/^  web.post:/  web.post_disabled:/\" policies/policy.yaml; sleep 1; uv run python scripts/demo.py 2>&1 | sed -n '9,13p'; git checkout -- policies/policy.yaml; sleep 4; echo"
 
 # 5. Bronze Milestone (requires the Sentinel Sandbox kit)
 if command -v sentinel >/dev/null 2>&1; then
-  rec bronze "clear; sentinel check --suite bronze; sleep 8"
+  rec bronze "clear; sentinel check --suite bronze; sleep 8; echo"
 else
   echo "NOTE: sentinel CLI not installed; bronze segment skipped (record after kit integration)"
 fi
