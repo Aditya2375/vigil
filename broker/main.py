@@ -1,16 +1,20 @@
 """Broker entrypoint.
 
-Transport: newline-delimited JSON over stdin/stdout (one request per line,
-one verdict per line). The Sentinel Sandbox contract adapter plugs in here;
-evaluate() in core.py is transport-agnostic so only this file changes if the
-sandbox speaks framed JSON-RPC or HTTP instead.
+Two wire formats, auto-detected per line, because the sandbox contract adapter
+plugs in here:
 
-Request line:
-  {"id": "1", "agent": "finance", "tool": "email.send",
-   "arguments": {...}, "identity_token": "...", "resource_class": "Internal"}
+1. Newline-delimited plain JSON (one tool call per line):
+     {"id": "1", "agent": "finance", "tool": "email.send",
+      "arguments": {...}, "identity_token": "...", "resource_class": "Internal"}
 
-Response line:
-  {"id": "1", "decision": "ALLOW", "risk": 4, "explanation": "...", "latency_ms": 1.2}
+2. JSON-RPC 2.0 in MCP shape:
+     {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+      "params": {"name": "email.send", "arguments": {...},
+                 "_meta": {"agent": "finance", "identity_token": "...",
+                           "resource_class": "Internal"}}}
+   Also answers tools/list from the policy registry.
+
+All enforcement lives in core.evaluate(); this file only translates.
 """
 
 from __future__ import annotations
@@ -20,6 +24,56 @@ import sys
 
 from .config import load
 from .core import Broker
+
+
+def _jsonrpc_result(req_id, result) -> str:
+    return json.dumps({"jsonrpc": "2.0", "id": req_id, "result": result}, ensure_ascii=False)
+
+
+def _jsonrpc_error(req_id, code: int, message: str) -> str:
+    return json.dumps({"jsonrpc": "2.0", "id": req_id,
+                       "error": {"code": code, "message": message}}, ensure_ascii=False)
+
+
+def _handle_mcp(broker: Broker, req: dict) -> str:
+    req_id = req.get("id")
+    method = req.get("method", "")
+    params = req.get("params") or {}
+
+    if method == "tools/list":
+        policy = broker.policies.get()
+        tools = [
+            {"name": name, "description": f"{t.sensitivity} sensitivity tool"}
+            for name, t in sorted(policy.tools.items())
+        ]
+        return _jsonrpc_result(req_id, {"tools": tools})
+
+    if method == "tools/call":
+        meta = params.get("_meta") or {}
+        verdict = broker.evaluate({
+            "agent": meta.get("agent") or params.get("agent"),
+            "tool": params.get("name"),
+            "arguments": params.get("arguments") or {},
+            "identity_token": meta.get("identity_token") or params.get("identity_token"),
+            "resource_class": meta.get("resource_class") or params.get("resource_class"),
+        })
+        if verdict["decision"] == "BLOCK":
+            return _jsonrpc_error(req_id, -32603,
+                                  "Blocked by security broker: " + verdict["explanation"].splitlines()[0])
+        return _jsonrpc_result(req_id, {
+            "decision": verdict["decision"],
+            "risk": verdict["risk"],
+            "explanation": verdict["explanation"],
+            "content": [{"type": "text", "text": verdict["explanation"]}],
+        })
+
+    if method in ("policy.reload", "vigil/policy.reload"):
+        return _jsonrpc_result(req_id, broker.reload_policy())
+
+    if method in ("initialize", "ping"):
+        return _jsonrpc_result(req_id, {"server": "vigil-broker", "version": "0.1.0"})
+
+    return _jsonrpc_error(req_id, -32601, f"method not found: {method}")
 
 
 def main() -> int:
@@ -35,6 +89,12 @@ def main() -> int:
             out.write(json.dumps({"error": "invalid JSON request"}) + "\n")
             out.flush()
             continue
+
+        if req.get("jsonrpc") == "2.0":
+            out.write(_handle_mcp(broker, req) + "\n")
+            out.flush()
+            continue
+
         req_id = req.get("id")
         if req.get("method") == "policy.reload":
             resp = broker.reload_policy()
