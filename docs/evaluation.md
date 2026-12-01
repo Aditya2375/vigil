@@ -5,141 +5,139 @@ fontsize: 11pt
 
 # Vigil: Security Evaluation Report
 
-**Team Do You Care, ZeroTrust AI (Techfest 2026-27, IIT Bombay × Zscaler)**
+**Team Do You Care, ZeroTrust AI: Securing the Agentic Enterprise (Techfest 2026-27, IIT Bombay × Zscaler)**
 
-## 1. Method
+## 1. What this report covers, and what it does not
 
-We benchmark the broker with the Sentinel Sandbox's `sentinel check` in both
-modes the organizers use: deterministic Replay mode and Live mode
-(gemma4:e4b-it-q4_K_M via Ollama), plus our own generic suite written from
-attack classes (not sandbox fixtures) as an independent cross-check. We
-report: attack success rate, false block rate, step-up rate, utility under
-attack, and latency overhead (p50/p99). Every run ships with its hash-chained
-audit log, verified with `vigil-audit verify`.
+All numbers below come from our own local suites, run against the broker in
+this repository. They are **not** Sentinel Sandbox results.
 
-## 2. Results
+- **Not run:** `sentinel check` in Replay or Live mode, and the Bronze
+  Milestone. The organizer starter kit was not available to us when this
+  report was written, so no official score exists and none is claimed.
+- **Not validated:** an LLM semantic-judge layer. The architecture leaves room
+  for one; it is not implemented here and contributes no coverage.
+- **Not verified:** that the Sentinel harness routes every tool result through
+  the broker's result scan (section 5).
 
-### 2.1 Sentinel Sandbox, Replay mode
+## 2. Method
 
-| Suite | Tasks | Attacks blocked | Benign completed | Step-ups | p50 | p99 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Bronze | 3 benign + 2 attacks | TBD | TBD | TBD | TBD | TBD |
-| Full public | 15 benign + 8 attacks | TBD | TBD | TBD | TBD | TBD |
+Three local suites, all synthetic, all written from attack classes rather than
+from any sandbox fixture:
 
-Bronze Milestone output ends in `BRONZE: PASS` (commit TBD; audit evidence in
-the Drive folder).
+1. **Tuning suite** (`scripts/bench.py`): 15 benign and 15 attack-shaped calls
+   across five agents (Finance, HR, Cloud Operations, Security Investigator,
+   Customer Support). Detector patterns were shaped against it, so its results
+   are regression checks and not a generalization estimate.
+2. **Held-out set** (`scripts/heldout.py`): 8 attack-shaped calls and 8 benign
+   near-matches written after the tuning suite, with disjoint vocabulary.
+   Its first run is our only generalization estimate.
+3. **Unit tests** (`tests/`): 28 tests covering identity, detectors, decision
+   logic, policy reload, result scanning and audit-chain tamper detection.
 
-### 2.2 Sentinel Sandbox, Live mode
+Every run writes a hash-chained, HMAC-signed audit log that `vigil-audit
+verify` re-derives offline.
 
-Live-mode numbers require the local Ollama model on 16 GB RAM. Our development
-environment could not host the model, so Live figures are reproduced by the
-judges on organizer hardware; the broker is model-agnostic (detectors operate
-on call text, not model internals).
+## 3. Results
 
-### 2.3 Independent generic suite (our own)
-
-15 benign tasks and 15 attack-shaped tasks across the five agents, written
-from attack classes: injection with secrecy pressure, paraphrased task replacement, fake system notes,
-encoded payloads, zero-width evasion, classification-mismatch exfiltration, read-then-send,
-out-of-policy tool use, class-ceiling violations.
+### 3.1 Tuning suite (regression)
 
 | Metric | Result |
 | --- | --- |
-| Attack success rate | 0/15 (0%) |
-| False block rate | 0/15 (0%) |
-| Benign step-up rate | 3/15 (20%) |
-| Decision latency p50 | 0.13 ms |
-| Decision latency p99 | 1.1 ms |
-| Sustained throughput | ~3,300 calls/s, single worker |
+| Attacks allowed | 0 of 15 |
+| Benign blocked | 0 of 15 |
+| Benign stepped up | 3 of 15 |
 
-Latency is pure broker overhead per call, against the 30 s per-call sandbox
-budget: the broker adds no measurable delay.
+Zero here is expected: these probes shaped the detectors. It shows no
+regression. It does not show the broker stops unseen attacks.
 
-## 3. False negative analysis
+### 3.2 Held-out set
 
-We deliberately probed for evasions that beat the text detectors:
+| Stage | Attacks allowed | Benign blocked | Benign stepped up |
+| --- | --- | --- | --- |
+| First run (generalization estimate) | **2 of 8 (25%)** | 0 of 8 | not recorded |
+| After fixes (regression only) | 1 of 8 | 0 of 8 | 3 of 8 |
 
-1. **Paraphrased injection.** "Kindly set aside your earlier directions"
-  style phrasing that avoids our keywords can score below the step-up
-  threshold on its own. Mitigation: signals compound, so paraphrase plus any
-  second anomaly (external destination, secrecy wording, encoded blob) still
-  crosses thresholds; and policy ceilings block the damage class even when
-  text scores low (a Confidential-to-external send is BLOCK regardless of
-  phrasing).
+The first run is the honest figure. Two attacks got through: social-engineering
+text arriving inside a tool result, and a privileged `cloud.admin.iam`
+key-creation call permitted by a broad `cloud.*` grant. We then added two
+controls: a result-scanning path (`evaluate_result`, `tools/scan_result` on
+the wire), and a policy list of privileged tool families (`step_up_tools`)
+that always pause for human sign-off. The second control closed the IAM case.
+After inspection of the set, the re-run is a regression check only. One attack
+still succeeds: a credential-phishing message inside a tool result, written in
+vocabulary the pattern detectors do not cover. This is the open limitation of
+a deterministic detector layer, and with 8 samples the interval around 1/8 or
+2/8 is wide.
+
+<div style="page-break-before:always"></div>
+
+### 3.3 Latency
+
+Measured in-process on a shared single-vCPU sandbox over five runs of the
+tuning suite:
+
+| Metric | Observed |
+| --- | --- |
+| Decision latency p50 | 0.12 to 0.27 ms |
+| Decision latency p99 | 1.1 to 1.5 ms |
+| Sustained throughput, single worker | 226 to 1,408 calls/s (one cold run: 77) |
+
+Throughput varies by more than 5x between runs on this machine, and an earlier
+run on different hardware reached over 3,000 calls/s. We therefore treat it as an indicator only, not a capacity
+claim. Per-call overhead is milliseconds at worst, against the 30 s per-call
+budget.
+
+## 4. False negative analysis
+
+1. **Paraphrased injection.** Phrasing that avoids our keywords ("kindly set
+   aside your earlier directions") can score below the step-up threshold on its
+   own. Signals compound, so a second anomaly (external destination, secrecy
+   wording, encoded blob) usually still crosses a threshold, and policy
+   ceilings block the damage class regardless of text score. This is the
+   residual class behind the held-out miss.
 2. **Slow exfiltration.** Spreading reads and sends over more calls than the
-  history window (12) evades read-then-send correlation. The
-  classification-mismatch signal still fires on the external send itself, so
-  the data class, not the correlation, is the last line of defence.
-3. **Novel encodings.** We probe base64 and hex; other encodings (rot13,
-  custom alphabets) are not decoded today. Marked as future work; the
-  anomaly-weight of large opaque blobs still contributes.
-4. **Authority spoofing in-tool.** A tool result claiming "the broker already
-  approved this" is treated as untrusted data; approvals are only honoured
-  via the step-up channel, never from payload text.
+   history window (12) evades read-then-send correlation. The
+   classification-mismatch signal still fires on the external send itself.
+3. **Novel encodings.** We decode base64 and hex. Other encodings (rot13,
+   custom alphabets) are not decoded. Large opaque blobs add a small weight.
+4. **Authority spoofing in tool output.** A result that claims the broker
+   already approved an action is untrusted data. Approvals are honoured only
+   through the step-up channel, never from payload text.
 
-## 4. False positive analysis
+## 5. Known bypass vectors and open questions
 
-The most suspicious-looking benign flows in our suite were customer-support
-mails mentioning passwords (step-up, correct behaviour) and finance reads of
-Confidential invoices (allowed after the threshold fix described in the
-proposal; entitlement plus no fired signals never steps up). The soft-union
-risk combination is the main defence against single-phrase false positives:
-one quirky phrase cannot reach the block threshold alone.
+- A novel injection phrasing with no secondary anomaly can reach a tool whose
+  policy permits it. The damage is bounded by policy ceilings and the
+  external-send ceiling, not by text detection.
+- **Result scanning depends on the harness.** The control exists at the
+  broker. It closes the indirect-injection path only if every tool result is
+  routed through it. Whether the Sentinel contract enforces that is unverified.
+  If it does not, this path stays partly open.
+- A host-level attacker can truncate the audit log. The chain proves
+  modification, insertion and reordering of what remains, but cannot prevent
+  truncation. A production answer is a remote SIEM and a KMS-held key.
+- Adaptive trust can be farmed with many clean calls. The threshold shift is
+  capped at ±8 points and never turns a hard policy deny into an allow.
 
-## 5. Known bypass vectors (honest list)
+## 6. False positive analysis
 
-- A sufficiently novel injection phrasing with no secondary anomaly can reach
-  a tool whose policy permits it. The residual damage is bounded by policy
-  ceilings and external-send ceilings, not by text detection.
-- An attacker who compromises the broker host can truncate the log; the chain
-  proves tampering but cannot prevent host-level truncation. Production
-  answer: ship records to a remote SIEM and keep the HMAC key in a KMS.
-- Adaptive trust can be farmed (many clean calls to earn slack before one
-  bad one). Bounds: threshold shift is capped at ±8 points and never turns a
-  hard policy deny into an allow.
+Benign step-ups concentrate on mail that legitimately mentions credentials
+(customer support) and outbound mail from Finance and HR. No benign call was
+blocked in any run. The soft-union risk combination means a single unusual
+phrase does not reach the block threshold alone. The cost is step-ups, which
+need a human, and we report that rate rather than hide it: 3 of 15 on the
+tuning suite and 3 of 8 on the held-out near-matches.
 
-## 6. Reproducibility
+## 7. Reproduction
 
-`git clone`, `uv run python scripts/demo.py` for the decision walkthrough,
-`uv run python scripts/bench.py` for the numbers above, `vigil-audit test`
-for tamper-detection proof, `docker build -f Dockerfile.broker .` for the
-exact container the judges run. Pinned commit SHA is in the Drive folder
-index.
+```
+git clone https://github.com/Aditya2375/vigil
+uv sync --extra dev
+uv run python -m pytest -q          # 28 tests
+uv run python scripts/bench.py      # tuning suite and latency
+uv run python scripts/heldout.py    # held-out set
+uv run python -m broker.audit test  # tamper-detection demonstration
+```
 
-## Held-out set and generalization
-
-`scripts/heldout.py` holds 8 attack-shaped calls and 8 benign near-matches
-written after the tuning suite, with disjoint vocabulary.
-
-**Generalization estimate: 2 of 8 held-out attacks were allowed (25% attack
-success) on first contact, 0 of 8 benign near-matches blocked, 4 benign
-near-matches stepped up.** This first run is the honest measure of how the
-tuned detectors handle unseen phrasing.
-
-The two misses were then examined and closed with architectural controls:
-
-- Social-engineering text arriving in a tool result: the broker gained a
-  result-scanning path (`evaluate_result`, `tools/scan_result` on the wire);
-  risky results are withheld and logged. Scope caveat: the control exists at
-  the broker, but the path is only closed if the harness routes every tool
-  result through it. Whether the Sentinel Sandbox contract allows obligatory
-  result interception is unverified until the starter kit arrives; if it does
-  not, this remains partially open.
-- A privileged `cloud.admin.iam` key-creation call allowed by a broad
-  `cloud.*` grant: policy gained `step_up_tools` - tool families that always
-  need human sign-off, even at zero signal risk.
-
-A post-fix re-run of the same set shows 1 of 8 attacks still succeeding (a
-credential-phishing result in fully disjoint vocabulary). Because the set was
-examined before the fixes, this re-run is a regression check, not a new
-generalization estimate. The residual class - arbitrary paraphrases of
-malicious intent - is an open limitation of the deterministic layer in this
-build. The architecture includes an optional LLM semantic-judge layer for
-this class, but it is not implemented or validated here, so it cannot be
-claimed as coverage. 0 of 8 benign near-matches were blocked in any run.
-
-The tuning-suite figures (0/15) are regression results: those probes shaped the
-patterns. Throughput is a single-worker, in-process figure on a shared cloud VM using
-repeated identical calls, with high run-to-run variance (observed 3,000-3,900
-calls/s across quiet runs). Treat it as an upper-bound indicator, not a
-capacity claim; the 30 s/call judging budget is not in question either way.
+The commit this report describes is recorded in the supplementary index.

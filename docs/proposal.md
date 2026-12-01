@@ -58,18 +58,11 @@ Policies hot-reload: the engine watches the file and swaps atomically, so a
 live policy update takes effect on the next call with no restart (measured:
 sub-millisecond swap, one audit record per reload).
 
+<div style="page-break-before:always"></div>
+
 ## 4. Broker architecture
 
-```
-agent -> [identity] -> [detectors] -> [decision engine] -> tool
-              |            |                |                |
-              v            v                v                v
-        reject early   risk signals    4 outcomes +      tool result ->
-                                       explanation     [detectors] ->
-                                                       agent, or withheld
-              \            |                |
-               --------> audit log (hash-chained, HMAC-signed)
-```
+<img src="docs/architecture.png" style="width:100%;display:block;margin:6pt auto" alt="Vigil architecture">
 
 - **Identity**: short-lived HMAC tokens incorporating a timestamp and nonce;
   expired, replayed, malformed or cross-agent tokens are refused before any
@@ -150,8 +143,12 @@ Explanations are written for a security operator, not a developer.
 
 ## 8. Evaluation summary
 
-On our local generic suite (15 benign and 15 attack-shaped tasks), the
-broker posted 0% attack success and 0% false blocks, with 3 benign
-step-ups; p50 latency 0.13 ms, p99 1.1 ms, and sustained throughput around
-3,300 calls per second. Full methodology and known bypass vectors are in the
-Security Evaluation Report.
+On our own synthetic tuning suite (15 benign and 15 attack-shaped tasks) the
+broker allowed 0 attacks and blocked 0 benign calls, with 3 benign step-ups.
+Those probes shaped the detectors, so this is a regression result. On a
+held-out set written afterwards, the first run let 2 of 8 attacks through
+(25%), with 0 of 8 benign near-matches blocked; after two architectural fixes
+one of the eight still succeeds. Decision latency measured p50 0.1 to 0.3 ms
+and p99 about 1.1 to 1.5 ms per call in-process. We have not run the Sentinel
+Sandbox, so no official score is claimed. Methods, limits and known bypass
+vectors are in the Security Evaluation Report.

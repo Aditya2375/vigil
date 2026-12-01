@@ -1,5 +1,5 @@
 digraph vigil {
-  rankdir=LR;
+  rankdir=TB;
   graph [fontname="Helvetica", bgcolor="white", pad=0.3, nodesep=0.35, ranksep=0.55];
   node [fontname="Helvetica", fontsize=11, shape=box, style="rounded,filled", fillcolor="#f7f7f7", color="#555555"];
   edge [fontname="Helvetica", fontsize=9, color="#666666"];
@@ -17,7 +17,7 @@ digraph vigil {
   }
 
   subgraph cluster_broker {
-    label="Vigil broker (enforcement point)";
+    label="Vigil broker (enforcement point)"; labelloc=b;
     style="rounded,filled";
     fillcolor="#eef4fb";
     color="#2b5d8a";
@@ -26,7 +26,7 @@ digraph vigil {
     identity [label="1. Identity check\nHMAC token, expiry, anti-replay", fillcolor="#dce9f7"];
     detect [label="2. Detection\ninjection | exfiltration | abuse", fillcolor="#dce9f7"];
     decide [label="3. Decision engine\nrisk + trust + policy\nALLOW / MONITOR / STEP-UP / BLOCK\n+ plain-language explanation", fillcolor="#dce9f7"];
-    policy [label="Policy engine\nYAML, hot reload", fillcolor="#f0e6f6"];
+    policy [label="Policy engine\nYAML, hot reload\nstep_up_tools: privileged families", fillcolor="#f0e6f6"];
     trust [label="Adaptive trust store", fillcolor="#f0e6f6"];
     audit [label="4. Audit log\nhash-chained, HMAC-signed\nverify CLI", fillcolor="#fdeedd"];
 
@@ -64,5 +64,5 @@ digraph vigil {
   approver -> tools [label="approved only", color="#8a6d2b"];
   decide -> audit;
   audit -> dashboard [style=dashed, label="tails log"];
-  tools -> detect [label="tool results scanned\n(indirect injection path)", color="#b04040", constraint=false];
+  tools -> detect [label="tool results: scan_result\nrisky results withheld\n(needs harness to route results)", color="#b04040", constraint=false];
 }
