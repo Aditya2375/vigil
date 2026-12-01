@@ -94,7 +94,7 @@ parts = [
     still(card("close", [
         (72, True, FG, "Vigil"),
         (36, False, ACC, "github.com/Aditya2375/vigil"),
-        (32, False, DIM, "Team Do You Care  |  Dual MIT OR Apache-2.0"),
+        (32, False, DIM, "Team Do You Care  |  MIT licence"),
     ]), 5, "close"),
 ]
 lst = os.path.join(tmp, "list.txt")

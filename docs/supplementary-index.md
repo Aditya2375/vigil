@@ -9,7 +9,7 @@ is the master map.
 | --- | --- | --- |
 | Technical Proposal | Vigil-Technical-Proposal.pdf | Threat model, policy model, architecture, detection, decision logic, novelty (3 pages) |
 | Architecture diagram | Vigil-Architecture.png / .pdf | Broker placement, trust boundaries, data flows |
-| Code repository | github.com/Aditya2375/vigil | Dual MIT OR Apache-2.0, pinned commit SHA below |
+| Code repository | github.com/Aditya2375/vigil | MIT, pinned commit SHA below |
 | Demonstration video | Vigil-Demo.mp4 | About 1.5 min, captioned, no voiceover: intro, architecture, live injection and exfiltration interception, benchmark, runtime policy update, tamper detection (Replay-style local recordings, no Sentinel run) |
 | Security Evaluation Report | Vigil-Security-Evaluation.pdf | Local-suite metrics, held-out first-run result, false negative/positive analysis, known bypass vectors. States plainly that no Sentinel Sandbox run was done |
 

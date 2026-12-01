@@ -82,4 +82,8 @@ docs/              threat model and architecture notes
 
 ## License
 
-Dual-licensed under MIT OR Apache-2.0, your choice.
+MIT licensed. See LICENSE.
+
+## Demo video
+
+A 90-second captioned walkthrough is attached to the [v0.1-demo release](https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo).
