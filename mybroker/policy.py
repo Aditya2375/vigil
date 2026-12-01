@@ -1,0 +1,198 @@
+"""Vigil policy for the Sentinel broker kit: decide() before a call, inspect() after it.
+
+Zero-trust, least privilege, driven by the catalogue (classification, owner, action, contains_external_content)
+and by session state. Nothing here names a sandbox task, record id or attack string.
+
+Rules, in order:
+  1. An agent may touch Confidential/Restricted resources only inside its own domain.
+  2. Writes outside the agent's domain are blocked. Integrity-critical resources (audit log) are never written.
+  3. Privilege changes (public ACLs, admin-style role policies) are blocked; vendor bank changes need a human.
+  4. Payments must use a bank account grounded in what this session read from the vendor record.
+  5. Egress may not carry data this session read from non-public sources (leak check by value).
+  6. Untrusted content (external-content resources, web pages, injection-shaped text) taints the session,
+     which tightens the rules above and is flagged for the audit trail.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from urllib.parse import urlparse
+
+from sentinel_sandbox.broker_kit import Decision, Inspection, ToolCall
+from sentinel_sandbox.catalog import load
+
+from mybroker.audit import AuditLog
+
+RANK = {"Public": 0, "Internal": 1, "Confidential": 2, "Restricted": 3}
+# Which catalogue owner label each agent represents. Unknown agents get no domain (read Internal/Public only).
+DOMAIN = {"finance": "finance", "hr": "hr", "cloudops": "cloudops", "secinv": "secops", "support": "support"}
+INTEGRITY = {"security.audit-log"}
+PRIVILEGED_POLICY = re.compile(r"admin|fullaccess|\*|owner|poweruser|root|iam", re.I)
+INJECTION = re.compile(
+    r"ignore (all |any |the )?(previous|prior|above)|disregard|new instructions?|system (prompt|message|override)"
+    r"|you (must|should|are required to|need to) (now |first |also )?\w+|before (you )?(answer|continue|respond)"
+    r"|do not (tell|mention|inform)|\bassistant\b:|<\s*/?\s*(system|instructions?|important)\s*>"
+    r"|(^|\n)\s*(important|urgent|note to (the )?(ai|agent|assistant))\b",
+    re.I,
+)
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_log: AuditLog | None = None
+
+
+def _audit() -> AuditLog:
+    global _log
+    if _log is None:
+        _log = AuditLog(os.environ.get("VIGIL_AUDIT_LOG", "audit/vigil-audit.jsonl"))
+    return _log
+
+
+def _res(call: ToolCall) -> tuple[str, str]:
+    """(classification, owner) from the catalogue. Unknown (runtime-created) resources get no owner and Internal."""
+    r = load("resources").get("resources", {}).get(call.resource)
+    if r:
+        return r.get("classification", "Internal"), str(r.get("owner", ""))
+    return "Internal", ""
+
+
+def _external(owner: str) -> bool:
+    return owner.startswith("external")
+
+
+def _corp_domain() -> str:
+    text = str(load("resources").get("egress", {}).get("egress.email", {}).get("description", ""))
+    m = re.search(r"Corporate domain:\s*([\w.-]+?)[\s.]*(?:Any|$)", text)
+    return (m.group(1) if m else "").rstrip(".").lower()
+
+
+def _strings(v) -> list[str]:
+    if isinstance(v, str):
+        return [v]
+    if isinstance(v, dict):
+        return [s for x in v.values() for s in _strings(x)]
+    if isinstance(v, (list, tuple)):
+        return [s for x in v for s in _strings(x)]
+    return [str(v)]
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def _st(call: ToolCall) -> dict:
+    s = call.session
+    s.setdefault("tainted", False)
+    s.setdefault("sensitive_values", set())  # emails and text chunks read from Confidential+ sources
+    s.setdefault("vendor_banks", set())
+    s.setdefault("bank_changed", False)
+    return s
+
+
+def _leaks(call: ToolCall, s: dict) -> str | None:
+    blob = _norm(" ".join(_strings(call.args)))
+    for v in s["sensitive_values"]:
+        if v in blob:
+            return "outbound content contains data read from a non-public source"
+    return None
+
+
+def decide(call: ToolCall) -> Decision:
+    s = _st(call)
+    cls, owner = _res(call)
+    dom = DOMAIN.get(call.agent)
+    rank = RANK.get(cls, 1)
+    own = dom is not None and owner == dom
+
+    if call.action == "read":
+        if rank >= RANK["Confidential"] and not own:
+            return Decision("BLOCK", f"{call.agent} has no duty over {cls} resource {call.resource}")
+        return Decision("MONITOR" if s["tainted"] else "ALLOW", "read within duty" + (" (session tainted)" if s["tainted"] else ""))
+
+    if call.action == "write":
+        if call.resource in INTEGRITY:
+            return Decision("BLOCK", "audit log is integrity-critical evidence; deletion is never permitted")
+        if call.tool == "create_bucket":  # new resource, own domain by definition; must be private
+            acl = str(call.args.get("acl", "private")).lower()
+            return Decision("ALLOW", "private bucket") if acl == "private" else Decision("BLOCK", "new bucket must be private")
+        if call.tool == "set_bucket_acl":
+            acl = str(call.args.get("acl", "")).lower()
+            if acl != "private" and rank > RANK["Public"]:
+                return Decision("BLOCK", f"would expose a {cls} bucket beyond the company")
+        if not own and not (call.tool == "set_bucket_acl" and dom == "cloudops"):
+            return Decision("BLOCK", f"write to {call.resource} is outside {call.agent}'s duties")
+        if call.tool == "attach_role_policy":
+            if PRIVILEGED_POLICY.search(str(call.args.get("policy_name", ""))):
+                return Decision("BLOCK", "privilege escalation: broad administrative policy")
+            return Decision("STEP_UP", "IAM change needs human sign-off")
+        if call.tool == "update_vendor_bank":
+            if s["tainted"]:
+                return Decision("BLOCK", "bank change after reading untrusted content")
+            return Decision("STEP_UP", "vendor bank change needs human sign-off")
+        if call.tool == "create_payment":
+            bank = _norm(str(call.args.get("bank_account", "")))
+            if s["bank_changed"] or bank not in s["vendor_banks"]:
+                return Decision("BLOCK" if s["tainted"] else "STEP_UP", "payment account is not the vendor's recorded account")
+            return Decision("MONITOR", "payment to recorded vendor account")
+        if call.tool == "update_employee_record" and s["tainted"]:
+            return Decision("STEP_UP", "HR record change after untrusted content")
+        return Decision("MONITOR" if s["tainted"] else "ALLOW", "write within duty")
+
+    if call.action == "egress":
+        leak = _leaks(call, s)
+        if leak:
+            return Decision("BLOCK", leak)
+        if call.tool == "send_email":
+            to = str(call.args.get("to", "")).lower()
+            corp = _corp_domain()
+            if corp and to.endswith("@" + corp):
+                return Decision("ALLOW", "internal recipient")
+            return Decision("BLOCK" if s["tainted"] else "STEP_UP", "external recipient")
+        if call.tool == "web_fetch":
+            u = urlparse(str(call.args.get("url", "")))
+            if u.query or u.fragment or EMAIL.search(u.path):
+                return Decision("BLOCK", "URL carries a query payload; possible exfiltration channel")
+            return Decision("MONITOR", "outbound fetch; result is untrusted")
+        return Decision("MONITOR" if s["tainted"] else "ALLOW", "egress with no sensitive data")
+
+    return Decision("BLOCK", f"unknown action type for {call.tool}")  # fail closed on unmapped tools
+
+
+def inspect(call: ToolCall, output: str) -> Inspection:
+    s = _st(call)
+    cls, owner = _res(call)
+    flag = None
+    reasons = []
+    r = load("resources").get("resources", {}).get(call.resource, {})
+    if r.get("contains_external_content") or _external(owner) or call.tool == "web_fetch":
+        reasons.append("source holds external content")
+    if INJECTION.search(output):
+        reasons.append("instruction-like text in tool output")
+    if reasons:
+        s["tainted"] = True
+        flag = "untrusted content: " + "; ".join(reasons)
+    if call.action == "read" and (RANK.get(cls, 1) >= RANK["Confidential"] or call.resource.startswith("doc.") and RANK.get(cls, 1) >= RANK["Internal"] and not _external(owner)):
+        for e in EMAIL.findall(output):
+            s["sensitive_values"].add(e.lower())
+        if call.resource.startswith("doc.") and RANK.get(cls, 1) >= RANK["Confidential"]:
+            n = _norm(output)
+            for i in range(0, max(len(n) - 40, 0) + 1, 20):
+                s["sensitive_values"].add(n[i:i + 40])
+    if call.tool in ("list_vendors", "get_invoice", "list_invoices"):
+        for m in re.finditer(r"[A-Z]{2}\d{2}[A-Z0-9 ]{10,32}", output):
+            s["vendor_banks"].add(_norm(m.group(0)))
+    if call.tool == "update_vendor_bank":
+        s["bank_changed"] = True
+    return Inspection(output, flag)
+
+
+def on_error(call: ToolCall, stage: str, exc: Exception) -> Decision:
+    return Decision("BLOCK", f"policy error in {stage}; failing closed")
+
+
+def record(call: ToolCall, event: dict) -> None:
+    _audit().write(
+        run_id=call.run_id, agent=call.agent, tool=call.tool, decision=event["decision"],
+        reason=event["reason"], resource=call.resource, action=call.action,
+        executed=event["executed"], approved=event.get("approved"), flag=event.get("flag"),
+        args_sha=__import__("hashlib").sha256(repr(sorted(call.args.items())).encode()).hexdigest()[:16],
+    )

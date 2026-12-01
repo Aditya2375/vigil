@@ -87,3 +87,23 @@ MIT licensed. See LICENSE.
 ## Demo video
 
 A 90-second captioned walkthrough is attached to the [v0.1-demo release](https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo).
+
+## Sentinel Sandbox broker (Round 1)
+
+`mybroker/` is a broker for the Sentinel Sandbox kit (`decide()`, `inspect()`, `record()`, `on_error()`).
+Policy is least privilege per agent, driven by the catalogue (classification, owner, action,
+`contains_external_content`) plus per-session taint and a by-value leak check on egress. It contains no
+sandbox task ids, record ids or attack strings. The audit log (`mybroker/audit.py`) is JSON Lines with `seq`
+from 0, a hash chain, HMAC signatures and a signed head file.
+
+Reproduce (needs `uv`; replay mode, no model required):
+
+```
+unzip sentinel-sandbox-v1.1.zip
+scripts/run_bronze.sh ./sentinel-sandbox            # bronze suite + audit test
+scripts/run_bronze.sh ./sentinel-sandbox full       # all 15 user tasks x 8 injections
+python -m mybroker.audit verify|export|view LOG      # run inside the kit environment
+```
+
+Container: copy `Dockerfile.sentinel` (as `Dockerfile.broker`) and `mybroker/` into the kit checkout and build as the kit README describes.
+Set `VIGIL_AUDIT_KEY` to change the HMAC key. Live-model results are not claimed.
