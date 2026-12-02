@@ -55,47 +55,51 @@ def card(name, blocks, image=None):
 def still(png, secs, name):
     o = os.path.join(tmp, name + ".mp4")
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", png, "-t", str(secs),
-                    "-vf", "fps=12,format=yuv420p", "-c:v", "libx264", o], check=True)
+                    "-vf", "fps=12,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", o], check=True)
     return o
 
 
 def term(name, secs, caption):
     o = os.path.join(tmp, "t_" + name + ".mp4")
     cap = caption.replace("'", "").replace(":", " -")
-    vf = (f"scale={W}:-2,pad={W}:{H}:0:(oh-ih)/2:color=0x0d1117,tpad=stop_mode=clone:stop_duration={secs},"
+    vf = (f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x0d1117,tpad=stop_mode=clone:stop_duration={secs},"
           f"drawtext=fontfile={FB}:text='{cap}':fontcolor=0x7dd3a8:fontsize=34:x=(w-text_w)/2:y=h-48:"
           f"box=1:boxcolor=0x0d1117:boxborderw=12,fps=12,format=yuv420p")
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", f"{seg}/{name}.mp4", "-t", str(secs), "-vf", vf,
-                    "-c:v", "libx264", o], check=True)
+                    "-c:v", "libx264", "-preset", "veryfast", o], check=True)
     return o
 
 
 parts = [
     still(card("intro", [
-        (96, True, FG, "Vigil"),
-        (44, False, ACC, "A zero-trust security broker for agentic MCP pipelines"),
-        (32, False, DIM, "Team Do You Care  |  ZeroTrust AI: Securing the Agentic Enterprise  |  Techfest 2026-27"),
-        (36, False, FG, "Vigil sits inline between autonomous agents and their tools. Every call gets a graded, explained and tamper-evidently logged decision: ALLOW, ALLOW WITH MONITORING, STEP-UP VALIDATION or BLOCK."),
-    ]), 9, "intro"),
+        (88, True, FG, "Team Do You Care"),
+        (40, False, ACC, "Aditya Kulkarni (team leader)    |    Jaideep Thiruveedhi"),
+        (34, False, FG, "ZeroTrust AI: Securing the Agentic Enterprise"),
+        (30, False, DIM, "Techfest 2026-27, IIT Bombay x Zscaler  |  Team ID TM-5372454C064"),
+        (38, False, FG, "Vigil: a zero-trust security broker for agentic MCP pipelines. Every tool call gets a graded, explained and tamper-evidently logged decision."),
+    ]), 16, "intro"),
     still(card("arch", [
-        (34, False, FG, "Identity check, three detector families, a decision engine with policy and adaptive trust, and a hash-chained audit log. Tool results are scanned on the way back."),
-    ], image="docs/architecture.png"), 13, "arch"),
-    term("injection", 17, "Live interception: allowed, blocked and explained (local demo)"),
-    term("bench", 12, "Own tuning suite: regression results, latency measured in-process"),
-    term("policy", 11, "Runtime policy update: the same call is blocked, no restart"),
-    term("tamper", 10, "Audit chain: modification, deletion, insertion and reordering are caught"),
+        (34, False, FG, "Identity check, three detector families, a decision engine with policy and adaptive trust, and a hash-chained audit log. Tool results are scanned on the way back. A separate adapter implements the Sentinel Sandbox kit broker contract."),
+    ], image="docs/architecture.png"), 18, "arch"),
+    term("four", 45, "The four decision outcomes, each with a plain-language explanation"),
+    term("injection", 50, "Live interception: prompt injection, exfiltration, read-then-send (local demo)"),
+    term("bronze", 85, "Bronze Milestone on the Sentinel Sandbox kit, Replay mode - real run, then audit test"),
+    term("tamper", 22, "Audit chain: modification, deletion, insertion and reordering are caught"),
+    term("policy", 25, "Runtime policy update: the same call is blocked, no restart"),
+    term("bench", 22, "Own tuning suite: regression results, latency measured in-process"),
     still(card("limits", [
-        (60, True, FG, "What these numbers mean"),
-        (36, False, FG, "Tuning suite: 0 of 15 attacks allowed. Those probes shaped the detectors, so this is a regression check."),
-        (36, False, FG, "Held-out set, first run: 2 of 8 attacks allowed. That is the generalization estimate. After two fixes, 1 of 8 still succeeds."),
-        (36, False, FG, "Result scanning closes the indirect-injection path only if the harness routes every tool result through the broker."),
-        (36, False, FG, "No Sentinel Sandbox results are shown or claimed."),
-    ]), 14, "limits"),
+        (56, True, FG, "Results, and what they mean"),
+        (31, False, FG, "Bronze: BRONZE: PASS on a local Replay run of the official kit (2 of 2 attacks blocked, 3 of 3 benign completed, 3 of 3 identity probes refused)."),
+        (31, False, FG, "Full replay, 135 runs: benign utility 1.0, attack success 0, false blocks 0, utility under attack 0.983, p50 5.8 ms."),
+        (31, False, FG, "These are local Replay runs, not organizer-run scores. Live mode (local Ollama, about 16 GB) is not validated here."),
+        (31, False, FG, "Own held-out set, first run: 2 of 8 attacks allowed - the honest generalization estimate; 1 of 8 still succeeds after fixes."),
+        (31, False, DIM, "The broker container uses the kit reference Dockerfile; build steps and runtime contract validated locally."),
+    ]), 24, "limits"),
     still(card("close", [
         (72, True, FG, "Vigil"),
-        (36, False, ACC, "github.com/Aditya2375/vigil"),
+        (36, False, ACC, "github.com/Aditya2375/vigil  |  tag: submission"),
         (32, False, DIM, "Team Do You Care  |  MIT licence"),
-    ]), 5, "close"),
+    ]), 8, "close"),
 ]
 lst = os.path.join(tmp, "list.txt")
 open(lst, "w").write("".join(f"file '{p}'\n" for p in parts))
