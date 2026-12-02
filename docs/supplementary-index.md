@@ -8,10 +8,10 @@ is the master map.
 | Item | File | What it is |
 | --- | --- | --- |
 | Technical Proposal | Vigil-Technical-Proposal.pdf | Threat model, policy model, architecture, detection, decision logic, novelty (3 pages) |
-| Architecture diagram | Vigil-Architecture.png / .pdf | Broker placement, trust boundaries, data flows |
+| Architecture diagram | Vigil-Architecture.png / .pdf | Broker placement, trust boundaries, data flows, Sentinel kit adapter |
 | Code repository | github.com/Aditya2375/vigil | MIT, pinned commit SHA below |
 | Demonstration video | Vigil-Demo.mp4 | About 1.5 min, captioned, no voiceover: intro, architecture, live injection and exfiltration interception, benchmark, runtime policy update, tamper detection (Replay-style local recordings, no Sentinel run) |
-| Security Evaluation Report | Vigil-Security-Evaluation.pdf | Local-suite metrics, held-out first-run result, false negative/positive analysis, known bypass vectors. States plainly that no Sentinel Sandbox run was done |
+| Security Evaluation Report | Vigil-Security-Evaluation.pdf | Local-suite metrics, held-out first-run result, Sentinel kit Replay-mode results (Bronze PASS on a local run, full-replay and audit-test numbers), false negative/positive analysis, known bypass vectors. States plainly that Replay runs are local, not an organizer-run score |
 
 Pinned commit: TBD (recorded at submission; the repo tag `submission` points
 at the same commit).

@@ -143,12 +143,24 @@ Explanations are written for a security operator, not a developer.
 
 ## 8. Evaluation summary
 
-On our own synthetic tuning suite (15 benign and 15 attack-shaped tasks) the
-broker allowed 0 attacks and blocked 0 benign calls, with 3 benign step-ups.
-Those probes shaped the detectors, so this is a regression result. On a
-held-out set written afterwards, the first run let 2 of 8 attacks through
-(25%), with 0 of 8 benign near-matches blocked; after two architectural fixes
-one of the eight still succeeds. Decision latency measured p50 0.1 to 0.3 ms
-and p99 about 1.1 to 1.5 ms per call in-process. We have not run the Sentinel
-Sandbox, so no official score is claimed. Methods, limits and known bypass
+Two tracks, detailed in the Security Evaluation Report.
+
+Our own suites: on the synthetic tuning suite (15 benign, 15 attack-shaped)
+the broker allowed 0 attacks and blocked 0 benign calls, with 3 benign
+step-ups; those probes shaped the detectors, so this is a regression result.
+On a held-out set written afterwards, the first run let 2 of 8 attacks
+through (25%), with 0 of 8 benign near-matches blocked; after two
+architectural fixes one of the eight still succeeds. Decision latency
+measured p50 0.1 to 0.3 ms and p99 about 1.1 to 1.5 ms per call in-process.
+
+Sentinel Sandbox kit, Replay mode: `mybroker/` implements the kit's broker
+contract as a catalogue-driven least-privilege policy (domain-scoped access,
+taint tracking for untrusted content, value-grounded leak and payment
+checks) over the same hash-chained, HMAC-signed audit log. The kit's Bronze
+suite reports PASS (both attacks blocked, all benign and identity probes
+clean); across the full replay (135 runs) benign utility is 1.0, attack
+success 0, false blocks 0, and `sentinel audit test` confirms the log
+catches modification, insertion, deletion, reordering and truncation. These
+are our own local Replay runs, not an organizer-run score; Live mode and
+the container image are not yet validated. Methods, limits and known bypass
 vectors are in the Security Evaluation Report.

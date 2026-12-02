@@ -53,6 +53,14 @@ digraph vigil {
   approver [label="Human approver\n(step-up validation)", fillcolor="#fdf3d8", color="#8a6d2b"];
   dashboard [label="SOC dashboard (bonus)\nreal-time decisions feed", fillcolor="#fdf3d8", color="#8a6d2b"];
 
+  subgraph cluster_kit {
+    label="Sentinel Sandbox kit (organizer harness)";
+    style="rounded,dashed";
+    color="#5555aa";
+    fontcolor="#5555aa";
+    kit [label="Kit adapter (mybroker/)\ndecide / inspect / record / on_error\ncatalogue-driven least privilege\ntaint + value-grounded leak checks\nwrites to the same audit log", fillcolor="#e8e8f8", color="#5555aa"];
+  }
+
   finance -> identity;
   hr -> identity;
   cloudops -> identity;
@@ -65,4 +73,5 @@ digraph vigil {
   decide -> audit;
   audit -> dashboard [style=dashed, label="tails log"];
   tools -> detect [label="tool results: scan_result\nrisky results withheld\n(needs harness to route results)", color="#b04040", constraint=false];
+  kit -> audit [style=dotted, color="#5555aa"];
 }

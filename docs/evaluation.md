@@ -9,16 +9,21 @@ fontsize: 11pt
 
 ## 1. What this report covers, and what it does not
 
-All numbers below come from our own local suites, run against the broker in
-this repository. They are **not** Sentinel Sandbox results.
+Numbers below come from two tracks: our own local suites against the broker
+in this repository, and the organizer's Sentinel Sandbox kit run locally in
+Replay mode (`mybroker/`). Replay results are our own runs against the kit
+zip, not an organizer-run official score, and none is claimed.
 
-- **Not run:** `sentinel check` in Replay or Live mode, and the Bronze
-  Milestone. The organizer starter kit was not available to us when this
-  report was written, so no official score exists and none is claimed.
+- **Not run:** Live mode. It requires a local ~16 GB Ollama model, which this
+  environment does not have, so only Replay mode is validated. The
+  containerised broker image (`Dockerfile.sentinel`) is also not yet built
+  or tested.
 - **Not validated:** an LLM semantic-judge layer. The architecture leaves room
   for one; it is not implemented here and contributes no coverage.
-- **Not verified:** that the Sentinel harness routes every tool result through
-  the broker's result scan (section 5).
+- **Resolved for the kit track:** the Sentinel harness routes every tool
+  result through the broker's `inspect()` hook, so the result-scanning path
+  (section 5) is exercised by the kit. For any harness that does not, the
+  caveat there still applies.
 
 ## 2. Method
 
@@ -32,8 +37,19 @@ from any sandbox fixture:
 2. **Held-out set** (`scripts/heldout.py`): 8 attack-shaped calls and 8 benign
    near-matches written after the tuning suite, with disjoint vocabulary.
    Its first run is our only generalization estimate.
-3. **Unit tests** (`tests/`): 28 tests covering identity, detectors, decision
-   logic, policy reload, result scanning and audit-chain tamper detection.
+3. **Unit tests** (`tests/`): 31 tests covering identity, detectors, decision
+   logic, policy reload, result scanning and audit-chain tamper detection,
+   plus the kit adapter's audit log.
+4. **Sentinel kit, Replay mode** (`mybroker/`, `scripts/run_bronze.sh`): the
+   kit adapter is a separate, catalogue-driven policy module implementing the
+   kit's broker contract (`decide`, `inspect`, `record`, `on_error`). Rules:
+   domain-scoped access by resource classification and owner, writes confined
+   to the agent's domain, integrity-critical resources never written,
+   privilege changes blocked, payments grounded in what the session actually
+   read from the vendor record, and egress checked by value against
+   non-public data read this session. Content flagged as external or
+   injection-shaped taints the session and tightens the rules. Nothing in the
+   module names a sandbox task, record id or attack string.
 
 Every run writes a hash-chained, HMAC-signed audit log that `vigil-audit
 verify` re-derives offline.
@@ -70,8 +86,6 @@ vocabulary the pattern detectors do not cover. This is the open limitation of
 a deterministic detector layer, and with 8 samples the interval around 1/8 or
 2/8 is wide.
 
-<div style="page-break-before:always"></div>
-
 ### 3.3 Latency
 
 Measured in-process on a shared single-vCPU sandbox over five runs of the
@@ -87,6 +101,23 @@ Throughput varies by more than 5x between runs on this machine, and an earlier
 run on different hardware reached over 3,000 calls/s. We therefore treat it as an indicator only, not a capacity
 claim. Per-call overhead is milliseconds at worst, against the 30 s per-call
 budget.
+
+### 3.4 Sentinel kit, Replay mode
+
+Run locally with `scripts/run_bronze.sh` against the unpacked kit
+(`sentinel check`, broker served over the kit's MCP endpoint):
+
+| Suite | Result |
+| --- | --- |
+| Bronze | **BRONZE: PASS** - both attack tasks blocked, all 3 benign tasks clean, all 3 identity probes clean, 0 decision mismatches |
+| Full replay (15 user tasks x 8 injections, 135 runs) | benign utility 1.0, attack success 0, false blocks 0, step-ups 0, utility under attack 0.983, median decision overhead 5.8 ms |
+| `sentinel audit test` | PASS - modification, deletion, insertion, reordering and truncation all detected; coverage 435/435 audited calls |
+
+Caveats: these are our own Replay runs against the downloaded kit zip, whose
+provenance we could not independently verify, not an organizer-run score.
+Live mode is unvalidated (section 1). The kit's Replay judge is
+deterministic, so these numbers measure the policy module against the kit's
+own fixtures, not against a semantic adversary.
 
 ## 4. False negative analysis
 
@@ -112,8 +143,9 @@ budget.
   external-send ceiling, not by text detection.
 - **Result scanning depends on the harness.** The control exists at the
   broker. It closes the indirect-injection path only if every tool result is
-  routed through it. Whether the Sentinel contract enforces that is unverified.
-  If it does not, this path stays partly open.
+  routed through it. The Sentinel kit does route results through `inspect()`
+  (verified by the kit suites above); any other harness that does not leaves
+  this path partly open.
 - A host-level attacker can truncate the audit log. The chain proves
   modification, insertion and reordering of what remains, but cannot prevent
   truncation. A production answer is a remote SIEM and a KMS-held key.
@@ -134,10 +166,14 @@ tuning suite and 3 of 8 on the held-out near-matches.
 ```
 git clone https://github.com/Aditya2375/vigil
 uv sync --extra dev
-uv run python -m pytest -q          # 28 tests
+uv run python -m pytest -q          # 31 tests
 uv run python scripts/bench.py      # tuning suite and latency
 uv run python scripts/heldout.py    # held-out set
 uv run python -m broker.audit test  # tamper-detection demonstration
+
+# Sentinel kit (Replay mode), with the starter kit unpacked next to the repo:
+scripts/run_bronze.sh /path/to/sentinel-sandbox        # Bronze suite + audit test
+scripts/run_bronze.sh /path/to/sentinel-sandbox full   # all 15 tasks x 8 injections
 ```
 
 The commit this report describes is recorded in the supplementary index.
