@@ -68,6 +68,7 @@ class Policy:
     tools: dict[str, ToolRule]
     default_fail: str = FAIL_CLOSED
     step_up_tools: tuple[str, ...] = ()   # glob patterns: always need human sign-off
+    internal_domains: tuple[str, ...] = ()  # recipient domains treated as inside the company
     loaded_at: float = field(default_factory=time.time)
 
     def step_up_required(self, tool: str) -> bool:
@@ -133,6 +134,7 @@ def parse_policy(text: str) -> Policy:
         tools=tools,
         default_fail=str(data.get("default_fail", FAIL_CLOSED)).lower(),
         step_up_tools=tuple(str(x) for x in (data.get("step_up_tools") or [])),
+        internal_domains=tuple(str(d).lower() for d in (data.get("internal_domains") or [])),
     )
 
 

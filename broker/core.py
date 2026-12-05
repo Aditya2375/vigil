@@ -21,6 +21,24 @@ from .detection import abuse, exfiltration, injection
 from . import model_signal
 
 
+_RECIPIENT_KEYS = ("to", "cc", "bcc", "recipients")
+
+
+def _recipient_domains(arguments: dict) -> set[str]:
+    """Domains of every recipient of a send-style call (email addresses)."""
+    domains = set()
+    for key in _RECIPIENT_KEYS:
+        value = arguments.get(key)
+        if value is None:
+            continue
+        values = value if isinstance(value, (list, tuple)) else [value]
+        for item in values:
+            text = str(item).strip().lower()
+            if "@" in text:
+                domains.add(text.rsplit("@", 1)[1])
+    return domains
+
+
 def _model_max_weight(det_risk: int, block_t: int) -> int:
     """How much the model may add: never enough to reach BLOCK from the gray
     zone. A learned model can only ask for more verification (STEP_UP);
@@ -84,7 +102,12 @@ class Broker:
             text=flatten(arguments),
             source=source,
             resource_class=resource_class,
-            external=tool_rule.external,
+            # A send whose recipients are all inside the company is not an
+            # external flow, even though the tool itself can reach outside.
+            external=tool_rule.external and not (
+                _recipient_domains(arguments)
+                and _recipient_domains(arguments) <= set(policy.internal_domains)
+            ),
             history=history,
         )
 
@@ -112,7 +135,7 @@ class Broker:
 
         if ident.ok and verdict.decision in (Decision.ALLOW, Decision.MONITOR):
             with self._hist_lock:
-                self._history[agent].append((tool, resource_class or "", tool_rule.external))
+                self._history[agent].append((tool, resource_class or "", ctx.external))
         self.trust.update(agent, verdict.risk)
 
         self.audit.record("decision", {

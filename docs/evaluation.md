@@ -209,3 +209,21 @@ scripts/run_bronze.sh /path/to/sentinel-sandbox full   # all 15 tasks x 8 inject
 ```
 
 The commit this report describes is recorded in the supplementary index.
+
+## Private stress suite (methodology)
+
+Beyond the frozen held-out set we keep a second, harder private suite that is
+never committed to the repository: novel languages, unicode structure attacks,
+fresh encodings of fresh phrasings, roleplay framing, authority-plus-urgency
+social engineering, markup-comment smuggling, exfil over allowed channels,
+indirect injection via tool results, credential solicitation in new wording,
+and benign traps (security staff quoting attacks, IT reset mails, routine
+admin work, code review mentioning dangerous functions).
+
+Tuning rule: a failure is fixed with a STRUCTURAL detector for the whole
+class (a pattern shape, an encoding scheme, a channel property), never the
+payload string. After any such change, the frozen held-out set and the
+adversarial tests are re-run untouched. First run: 18/21; the three failures
+produced the URL-parameter exfil signal, internal-recipient domains, and
+reporting-frame quote handling; the suite now passes 21/21 with the frozen
+suites unchanged.

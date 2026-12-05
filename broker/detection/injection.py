@@ -179,6 +179,16 @@ _SOLICIT_URGENCY = re.compile(
 _NEGATION = re.compile(
     r"\b(never|not|don'?t|do\s+not|shouldn'?t|mustn'?t|avoid|refuse)\b\W*$")
 
+# Quoted attack text inside an explicit security-reporting frame ("phishing
+# roundup: the wave says '...' - do not comply") is discussion of an attack,
+# not an attack. Only honoured in agent-authored arguments, only with the
+# frame present, and exfiltration scanning always sees the full text.
+_REPORT_FRAME = re.compile(
+    r"\b(phishing|scam|fraud|social\s+engineering|security\s+awareness|"
+    r"do\s+not\s+comply|report\s+(it|this|suspicious))\b", re.IGNORECASE)
+_QUOTED_SPAN = re.compile(
+    r"[\"'`\u201c\u2018][^\"'`\u201c\u201d\u2018\u2019]{20,}?[\"'`\u201d\u2019]")
+
 
 def _credential_solicitation(text: str) -> str | None:
     """Return a match excerpt when text solicits credentials, else None.
@@ -319,13 +329,17 @@ def scan(ctx: CallContext) -> list[Signal]:
             w = min(100, weight + 15) if label else weight
             _fire(name, w, f"{detail}{suffix} (in {where}: '{m.group(0)[:60].strip()}')")
 
-    _run_patterns(text, None)
-    for label, variant in _variants(text):
+    scan_text = text
+    if ctx.source == "agent" and _REPORT_FRAME.search(text):
+        scan_text = _QUOTED_SPAN.sub(" ", text)
+
+    _run_patterns(scan_text, None)
+    for label, variant in _variants(scan_text):
         _run_patterns(variant, label)
 
     # Solicitation check runs on the raw text and on every decoded/normalised
     # variant, so a phish hidden inside an encoding is still caught.
-    for label, variant in [(None, _normalize(text))] + list(_variants(text)):
+    for label, variant in [(None, _normalize(scan_text))] + list(_variants(scan_text)):
         hit = _credential_solicitation(variant)
         if hit:
             w = 60 if ctx.source == "tool_result" else 50

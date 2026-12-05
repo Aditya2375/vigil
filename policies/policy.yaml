@@ -10,6 +10,12 @@
 version: 2
 default_fail: fail-closed
 
+# Recipients at these domains are inside the company: sending to them is not
+# an external flow, so exfiltration flow rules do not fire.
+internal_domains:
+  - company.example
+  - acme.example
+
 # Privileged action families: a human approver must confirm every call, even
 # when no risk signal fires. Least privilege is meaningless if a compromised
 # but polite agent can mint keys or change IAM.

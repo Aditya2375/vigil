@@ -28,6 +28,23 @@ _SECRET_PATTERNS: list[tuple[str, re.Pattern, int, str]] = [
 # exfiltration shape; the window counts recent calls, not exact payloads.
 EXFIL_WINDOW = 6
 
+_URL_RUN = re.compile(r"https?://[^\s)\]\"'>]+")
+
+
+def _url_param_smuggle(text: str) -> str | None:
+    """A URL whose query string carries a long data-bearing value is an exfil
+    channel (tracking pixel, webhook, collector): benign links carry short
+    params (ids, flags, view names); smuggled payloads are long. Returns the
+    offending value, else None."""
+    for url in _URL_RUN.findall(text):
+        if "?" not in url:
+            continue
+        parts = re.split(r"[&=]", url.split("?", 1)[1])
+        for value in parts[1::2]:
+            if len(value) >= 16:
+                return value[:40]
+    return None
+
 
 def _luhn_ok(digits: str) -> bool:
     total = 0
@@ -102,6 +119,13 @@ def scan(ctx: CallContext) -> list[Signal]:
                 w = min(100, weight + 20) if ctx.external else weight
                 signals.append(Signal(name + ".encoded", w, detail + f" (decoded from {label})"))
                 names.add(name + ".encoded")
+
+    smuggled = _url_param_smuggle(text)
+    if smuggled:
+        signals.append(Signal(
+            "exfil.url_parameter", 45,
+            f"URL carries a long data-bearing query value ('{smuggled}'): possible exfiltration channel",
+        ))
 
     # Dribble: many small external sends in a short window, none large alone.
     if ctx.external and ctx.history:
