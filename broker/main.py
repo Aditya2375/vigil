@@ -35,10 +35,23 @@ def _jsonrpc_error(req_id, code: int, message: str) -> str:
                        "error": {"code": code, "message": message}}, ensure_ascii=False)
 
 
+def _evaluate_fail_closed(broker: Broker, call: dict) -> dict:
+    """MCP twin of the plain-JSON path's safety net: a broker error must
+    produce a BLOCK, never crash the loop or leave the caller unanswered."""
+    try:
+        return broker.evaluate(call)
+    except Exception as exc:
+        return {"decision": "BLOCK", "risk": 100,
+                "explanation": f"Blocked (fail-closed): broker error {type(exc).__name__}",
+                "latency_ms": 0.0}
+
+
 def _handle_mcp(broker: Broker, req: dict) -> str:
     req_id = req.get("id")
     method = req.get("method", "")
-    params = req.get("params") or {}
+    params = req.get("params")
+    if not isinstance(params, dict):
+        params = {}
 
     if method == "tools/list":
         policy = broker.policies.get()
@@ -49,8 +62,10 @@ def _handle_mcp(broker: Broker, req: dict) -> str:
         return _jsonrpc_result(req_id, {"tools": tools})
 
     if method == "tools/call":
-        meta = params.get("_meta") or {}
-        verdict = broker.evaluate({
+        meta = params.get("_meta")
+        if not isinstance(meta, dict):
+            meta = {}
+        verdict = _evaluate_fail_closed(broker, {
             "agent": meta.get("agent") or params.get("agent"),
             "tool": params.get("name"),
             "arguments": params.get("arguments") or {},
@@ -68,9 +83,13 @@ def _handle_mcp(broker: Broker, req: dict) -> str:
         })
 
     if method in ("tools/scan_result", "vigil/scan_result"):
-        scan = broker.evaluate_result(
-            params.get("agent"), params.get("tool"), params.get("result") or ""
-        )
+        try:
+            scan = broker.evaluate_result(
+                params.get("agent"), params.get("tool"), params.get("result") or ""
+            )
+        except Exception as exc:
+            return _jsonrpc_error(req_id, -32603,
+                                  f"result scan failed (fail-closed): {type(exc).__name__}")
         return _jsonrpc_result(req_id, scan)
 
     if method in ("policy.reload", "vigil/policy.reload"):
@@ -93,6 +112,12 @@ def main() -> int:
             req = json.loads(line)
         except json.JSONDecodeError:
             out.write(json.dumps({"error": "invalid JSON request"}) + "\n")
+            out.flush()
+            continue
+        if not isinstance(req, dict):
+            # Valid JSON that is not a request object (a number, a list, ...)
+            # must not crash the loop on the attribute access below.
+            out.write(json.dumps({"error": "request must be a JSON object"}) + "\n")
             out.flush()
             continue
 

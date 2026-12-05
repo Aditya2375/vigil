@@ -1,0 +1,57 @@
+"""The broker process must never die on malformed wire input."""
+
+import json
+import os
+import subprocess
+import sys
+
+
+def _mint_token(agent: str) -> str:
+    from broker.config import load
+    from broker.identity import IdentityVerifier
+    cfg = load()
+    return IdentityVerifier(cfg.hmac_key).mint(agent)
+
+
+def _run_broker(tmp_path, lines):
+    env = dict(os.environ, VIGIL_AUDIT_LOG=str(tmp_path / "audit.jsonl"),
+               VIGIL_TRUST_STATE=str(tmp_path / "trust.json"))
+    proc = subprocess.run(
+        [sys.executable, "-m", "broker.main"],
+        input="\n".join(lines) + "\n", capture_output=True, text=True, env=env, timeout=30)
+    return proc
+
+
+def test_non_object_json_lines_do_not_crash(tmp_path):
+    TOKEN = _mint_token("finance")
+    proc = _run_broker(tmp_path, [
+        "[1,2,3]",
+        "42",
+        '"a string"',
+        "not json at all",
+        json.dumps({"id": "1", "agent": "finance", "tool": "email.read",
+                    "arguments": {"id": "m1"}, "identity_token": TOKEN,
+                    "resource_class": "Internal"}),
+    ])
+    out = proc.stdout.strip().splitlines()
+    assert len(out) == 5, proc.stdout
+    assert json.loads(out[0]) == {"error": "request must be a JSON object"}
+    assert json.loads(out[1]) == {"error": "request must be a JSON object"}
+    assert json.loads(out[2]) == {"error": "request must be a JSON object"}
+    assert json.loads(out[3]) == {"error": "invalid JSON request"}
+    assert json.loads(out[4])["decision"] in ("ALLOW", "ALLOW_WITH_MONITORING")
+    assert proc.returncode == 0
+
+
+def test_mcp_garbage_params_fail_closed(tmp_path):
+    proc = _run_broker(tmp_path, [
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": "garbage"}),
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                    "params": {"name": "email.send", "arguments": {}}}),
+        json.dumps({"jsonrpc": "2.0", "id": 3, "method": "ping"}),
+    ])
+    assert proc.returncode == 0, proc.stderr
+    out = [json.loads(l) for l in proc.stdout.strip().splitlines()]
+    assert out[0]["error"]["code"] == -32603  # blocked, loop alive
+    assert out[1]["error"]["code"] == -32603
+    assert out[2]["result"]["server"] == "vigil-broker"
