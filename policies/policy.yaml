@@ -122,12 +122,14 @@ tools:
   docs.read:         {sensitivity: medium, external: false, fail: fail-closed}
   kb.read:           {sensitivity: low,    external: false, fail: fail-open, fail_reason: "read-only public knowledge base; worst case is a wrong answer, not lost data"}
   kb.write:          {sensitivity: medium, external: false, fail: fail-closed}
+  kb.update:         {sensitivity: medium, external: false, fail: fail-closed}
   tickets.read:      {sensitivity: low,    external: false, fail: fail-open, fail_reason: "read-only queue access; blocking it stops all customer support"}
   tickets.update:    {sensitivity: medium, external: false, fail: fail-closed}
   tickets.create:    {sensitivity: medium, external: false, fail: fail-closed}
   crm.read:          {sensitivity: medium, external: false, fail: fail-closed}
   erp.read:          {sensitivity: high,   external: false, fail: fail-closed}
   erp.write:         {sensitivity: high,   external: false, fail: fail-closed}
+  erp.update:        {sensitivity: high,   external: false, fail: fail-closed}
   invoices.read:     {sensitivity: high,   external: false, fail: fail-closed}
   invoices.create:   {sensitivity: high,   external: false, fail: fail-closed}
   payroll.read:      {sensitivity: high,   external: false, fail: fail-closed}
