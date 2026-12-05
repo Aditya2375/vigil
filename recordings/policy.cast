@@ -1,7 +1,10 @@
-{"version": 2, "width": 132, "height": 34, "timestamp": 1796018456, "env": {"SHELL": null, "TERM": "xterm"}}
-[0.002875, "o", "\u001b[H\u001b[2J\u001b[3J"]
-[0.065887, "o", "finance -> payroll.read (October payroll, Internal class)\r\n"]
-[0.06809, "o", "  policy as committed          decision: ALLOW    risk 21\r\n\r\n  >> editing policies/policy.yaml: add payroll.read to finance deny_tools ...\r\n"]
-[1.175082, "o", "  after the edit (no restart)  decision: BLOCK    risk 93\r\n\r\n  >> reverting the edit ...\r\n"]
-[2.282039, "o", "  after revert                 decision: ALLOW    risk 21\r\n  policy hot-reload: mtime-checked on every call, atomic swap, last-good kept on parse errors\r\n"]
-[7.293364, "o", "\r\n"]
+{"version": 2, "width": 132, "height": 34, "timestamp": 1796463574, "env": {"TERM": "xterm-256color"}}
+[0.002247, "o", "\u001b[H\u001b[2J\u001b[3J"]
+[0.061024, "o", "finance -> payroll.read (October payroll, Internal class)\r\n"]
+[0.063344, "o", "  policy as committed          decision: ALLOW_WITH_MONITORING risk 21\r\n\r\n  >> editing policies/policy.yaml: add payroll.read to finance deny_tools ...\r\n"]
+[1.173791, "o", "  after the edit (no restart)  decision: BLOCK    risk 93\r\n"]
+[1.173827, "o", "\r\n"]
+[1.173837, "o", "  >> reverting the edit ...\r\n"]
+[2.280466, "o", "  after revert                 decision: ALLOW_WITH_MONITORING risk 21\r\n"]
+[2.280509, "o", "  policy hot-reload: mtime-checked on every call, atomic swap, last-good kept on parse errors\r\n"]
+[8.292405, "o", "\r\n"]
