@@ -196,8 +196,11 @@ class AuditLog:
                     method="POST",
                 )
                 urllib.request.urlopen(req, timeout=3).close()
-            except OSError:
-                pass  # anchoring is best-effort; enforcement never waits on it
+            except Exception:
+                # Anchoring is best-effort; enforcement never waits on it.
+                # Broad catch: a malformed URL raises ValueError, not OSError,
+                # and record() must never throw over a mirror.
+                pass
         return cp
 
 
