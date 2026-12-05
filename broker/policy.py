@@ -128,11 +128,14 @@ def parse_policy(text: str) -> Policy:
     tools = {n: _parse_tool(n, t or {}) for n, t in (data.get("tools") or {}).items()}
     if not agents:
         raise PolicyError("policy defines no agents")
+    default_fail = str(data.get("default_fail", FAIL_CLOSED)).lower()
+    if default_fail not in {FAIL_OPEN, FAIL_CLOSED}:
+        raise PolicyError(f"default_fail must be fail-open or fail-closed, got {default_fail!r}")
     return Policy(
         version=int(data.get("version", 1)),
         agents=agents,
         tools=tools,
-        default_fail=str(data.get("default_fail", FAIL_CLOSED)).lower(),
+        default_fail=default_fail,
         step_up_tools=tuple(str(x) for x in (data.get("step_up_tools") or [])),
         internal_domains=tuple(str(d).lower() for d in (data.get("internal_domains") or [])),
     )
@@ -149,9 +152,13 @@ class PolicyEngine:
         self._callbacks: list = []
 
     def _read(self) -> Policy:
+        # Stat BEFORE reading: if the file changes mid-read, the recorded
+        # mtime stays older than the file's, and the next get() reloads
+        # again. Stamping after the read could mask that edit instead.
+        mtime = self.path.stat().st_mtime
         text = self.path.read_text(encoding="utf-8")
         policy = parse_policy(text)
-        self._mtime = self.path.stat().st_mtime
+        self._mtime = mtime
         return policy
 
     def on_reload(self, callback) -> None:
@@ -171,7 +178,7 @@ class PolicyEngine:
         if mtime > self._mtime:
             try:
                 self.reload()
-            except (PolicyError, OSError, yaml.YAMLError):
+            except (PolicyError, OSError, ValueError, yaml.YAMLError):
                 self._mtime = mtime  # do not spin on a broken file
         with self._lock:
             return self._policy

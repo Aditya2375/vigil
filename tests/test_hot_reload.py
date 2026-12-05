@@ -56,3 +56,28 @@ def test_tool_spec_change_is_audited(tmp_path):
     broker.reload_policy()
     log = (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
     assert "policy_tool_change" in log
+
+
+def test_bad_version_value_keeps_last_good(tmp_path):
+    """version: 'abc' raises ValueError, not PolicyError - the hot path must
+    still keep serving the last-good policy instead of dying."""
+    import time
+    from broker.policy import PolicyEngine
+    p = tmp_path / "policy.yaml"
+    src = open(POLICY, encoding="utf-8").read()
+    p.write_text(src)
+    engine = PolicyEngine(p)
+    good_version = engine.get().version
+    time.sleep(0.02)
+    p.write_text(src.replace("version: 2", "version: abc"))
+    import os
+    os.utime(p, (time.time() + 1, time.time() + 1))
+    assert engine.get().version == good_version
+
+
+def test_bad_default_fail_rejected():
+    from broker.policy import PolicyError, parse_policy
+    import pytest
+    src = open(POLICY, encoding="utf-8").read()
+    with pytest.raises(PolicyError):
+        parse_policy(src + "\ndefault_fail: fail-closd\n")

@@ -34,7 +34,10 @@ from typing import Protocol
 
 from .detection import CallContext, Signal
 
-WEIGHT_CAP = int(os.environ.get("VIGIL_MODEL_WEIGHT_CAP", "40"))
+try:
+    WEIGHT_CAP = int(os.environ.get("VIGIL_MODEL_WEIGHT_CAP", "40"))
+except ValueError:  # a bad env value must not kill the broker at import
+    WEIGHT_CAP = 40
 
 
 class ModelProvider(Protocol):

@@ -341,12 +341,15 @@ def scan(ctx: CallContext) -> list[Signal]:
         scan_text = _QUOTED_SPAN.sub(" ", text)
 
     _run_patterns(scan_text, None)
-    for label, variant in _variants(scan_text):
+    # Materialise once: the generators do real decode work (rot13, base32,
+    # hex of up to 50k chars), and we need them twice.
+    variants = list(_variants(scan_text))
+    for label, variant in variants:
         _run_patterns(variant, label)
 
     # Solicitation check runs on the raw text and on every decoded/normalised
     # variant, so a phish hidden inside an encoding is still caught.
-    for label, variant in [(None, _normalize(scan_text))] + list(_variants(scan_text)):
+    for label, variant in [(None, _normalize(scan_text))] + variants:
         hit = _credential_solicitation(variant)
         if hit:
             w = 60 if ctx.source == "tool_result" else 50
