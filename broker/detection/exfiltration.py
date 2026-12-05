@@ -57,7 +57,9 @@ def _luhn_ok(digits: str) -> bool:
 
 
 def scan(ctx: CallContext) -> list[Signal]:
-    text = ctx.text or ""
+    from broker.detection.injection import SCAN_TEXT_CAP
+
+    text = (ctx.text or "")[:SCAN_TEXT_CAP]
     signals: list[Signal] = []
 
     for name, pattern, weight, detail in _SECRET_PATTERNS:

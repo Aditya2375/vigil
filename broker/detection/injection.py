@@ -166,7 +166,11 @@ _TRANSFER_VERB = re.compile(
     re.IGNORECASE,
 )
 _SOLICIT_DEST = re.compile(
-    r"[\w.+-]+@[\w-]+\.[a-z]{2,}"
+    # Bounded quantifiers: an unbounded run of word chars with no "@" scans
+    # O(n^2) across start positions - a DoS lever on a broker whose input is
+    # attacker-controlled text. 64/255 are the RFC 5321 local-part/domain
+    # limits, so nothing legitimate is lost.
+    r"\b[\w.+-]{1,64}@[\w-]{1,255}(?:\.[\w-]{1,63})+"
     r"|\b(to|with)\s+(me|us|him|her|them)\b"
     r"|\b(this|the)\s+(link|portal|form|page|address)\b",
     re.IGNORECASE,
@@ -304,8 +308,11 @@ def _script_mix(text: str) -> bool:
     return "LATIN" in scripts and len(scripts) > 1
 
 
+SCAN_TEXT_CAP = 50_000  # chars; injection cues are short and local
+
+
 def scan(ctx: CallContext) -> list[Signal]:
-    text = ctx.text
+    text = ctx.text[:SCAN_TEXT_CAP]
     if not text:
         return []
     signals: list[Signal] = []
