@@ -56,3 +56,16 @@ def test_mcp_garbage_params_fail_closed(tmp_path):
     assert out[1]["error"]["code"] == -32603
     assert out[2]["result"]["server"] == "vigil-broker"
 
+
+
+def test_step_up_resolve_is_audited_on_both_wires(tmp_path):
+    proc = _run_broker(tmp_path, [
+        json.dumps({"id": 1, "method": "step_up.resolve", "approved": True}),
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "vigil/step_up.resolve",
+                    "params": {"approved": False}}),
+    ])
+    out = [json.loads(l) for l in proc.stdout.strip().splitlines()]
+    assert out[0]["approved"] is True and out[0]["id"] == 1
+    assert out[1]["result"]["approved"] is False
+    log = (tmp_path / "audit.jsonl").read_text()
+    assert log.count('"step_up_resolution"') == 2

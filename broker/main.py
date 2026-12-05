@@ -95,6 +95,9 @@ def _handle_mcp(broker: Broker, req: dict) -> str:
     if method in ("policy.reload", "vigil/policy.reload"):
         return _jsonrpc_result(req_id, broker.reload_policy())
 
+    if method in ("step_up.resolve", "vigil/step_up.resolve"):
+        return _jsonrpc_result(req_id, broker.resolve_step_up(bool(params.get("approved"))))
+
     if method in ("initialize", "ping"):
         return _jsonrpc_result(req_id, {"server": "vigil-broker", "version": "0.1.0"})
 
@@ -134,6 +137,8 @@ def main() -> int:
             continue
         if req.get("method") == "policy.reload":
             resp = broker.reload_policy()
+        elif req.get("method") == "step_up.resolve":
+            resp = broker.resolve_step_up(bool(req.get("approved")))
         else:
             try:
                 resp = broker.evaluate(req)
