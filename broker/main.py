@@ -46,9 +46,13 @@ def _evaluate_fail_closed(broker: Broker, call: dict) -> dict:
                 "latency_ms": 0.0}
 
 
-def _handle_mcp(broker: Broker, req: dict) -> str:
+def _handle_mcp(broker: Broker, req: dict) -> str | None:
     req_id = req.get("id")
     method = req.get("method", "")
+    if "id" not in req:
+        # JSON-RPC notification: no response is ever sent. Known MCP
+        # notifications are accepted; unknown ones are ignored per spec.
+        return None
     params = req.get("params")
     if not isinstance(params, dict):
         params = {}
@@ -98,8 +102,15 @@ def _handle_mcp(broker: Broker, req: dict) -> str:
     if method in ("step_up.resolve", "vigil/step_up.resolve"):
         return _jsonrpc_result(req_id, broker.resolve_step_up(bool(params.get("approved"))))
 
-    if method in ("initialize", "ping"):
-        return _jsonrpc_result(req_id, {"server": "vigil-broker", "version": "0.1.0"})
+    if method == "initialize":
+        return _jsonrpc_result(req_id, {
+            "protocolVersion": str((params.get("protocolVersion")) or "2025-03-26"),
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "vigil-broker", "version": "0.1.0"},
+        })
+
+    if method == "ping":
+        return _jsonrpc_result(req_id, {})
 
     return _jsonrpc_error(req_id, -32601, f"method not found: {method}")
 
@@ -138,8 +149,10 @@ def _loop(broker: Broker, out) -> int:
             continue
 
         if req.get("jsonrpc") == "2.0":
-            out.write(_handle_mcp(broker, req) + "\n")
-            out.flush()
+            reply = _handle_mcp(broker, req)
+            if reply is not None:  # notifications get no response
+                out.write(reply + "\n")
+                out.flush()
             continue
 
         req_id = req.get("id")
