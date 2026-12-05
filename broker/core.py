@@ -19,6 +19,9 @@ from .config import Config
 from .decision import Decision, Verdict, decide, degraded_verdict, effective_thresholds
 from .detection import CallContext, Signal, flatten
 from .detection import abuse, exfiltration, injection
+from .identity import IdentityVerifier
+from .policy import PolicyEngine
+from .trust import TrustStore
 from . import model_signal
 
 
@@ -47,9 +50,7 @@ def _model_max_weight(det_risk: int, eff_block_t: int) -> int:
     included). A learned model can only ask for more verification (STEP_UP);
     blocking a call always requires the deterministic engine alone."""
     return max(0, eff_block_t - 1 - det_risk)
-from .identity import IdentityVerifier
-from .policy import PolicyEngine
-from .trust import TrustStore
+
 
 HISTORY_LEN = 12
 
@@ -124,9 +125,9 @@ class Broker:
                 future = self._pool.submit(self._detect, ctx, agent, tool, policy)
                 signals = future.result(timeout=self.config.call_timeout_s)
             except Exception as exc:  # timeout or detector crash: apply fail policy
-                degraded = (tool_rule.fail, f"detector failure: {type(exc).__name__}")
+                degraded = f"detector failure: {type(exc).__name__}"
         if degraded:
-            verdict = degraded_verdict(tool_rule.fail, degraded[1], self.trust.get(agent))
+            verdict = degraded_verdict(tool_rule.fail, degraded, self.trust.get(agent))
         else:
             thresholds = (self.config.risk_monitor_threshold,
                           self.config.risk_stepup_threshold,
