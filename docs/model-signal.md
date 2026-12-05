@@ -65,8 +65,7 @@ with the model on.
 ## How to adopt a stronger one
 
 Pick or distill a small prompt-injection classifier, quantise it to run on
-the judges' CPU budget (4 vCPU, 8 GB, 30 s per call; our deterministic
-pipeline today adds ~4 ms), bake the weights into the image, set
+the judges' CPU budget (4 vCPU, 8 GB, 30 s per call; our deterministic pipeline today adds ~5 ms), bake the weights into the image, set
 `VIGIL_MODEL_PATH`, and re-run `tests/test_model_signal.py` plus the kit
 suites. The deterministic baselines (0% attack success, 0% false blocks on
 the public replay) must not regress: if they do, the model is not helping

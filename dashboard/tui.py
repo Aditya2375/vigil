@@ -98,6 +98,12 @@ def run(stdscr, log_path: str) -> None:
 
         stdscr.erase()
         h, w = stdscr.getmaxyx()
+        if h < 5 or w < 40:
+            stdscr.addnstr(0, 0, "terminal too small", max(0, w - 1))
+            stdscr.refresh()
+            if stdscr.getch() == ord("q"):
+                return
+            continue
         dec = [r for r in records if r.get("event") == "decision"]
         blocked = sum(1 for r in dec if r.get("decision") == "BLOCK")
         header = (f" Vigil audit tail - {log_path} | {len(records)} records, "

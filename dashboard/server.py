@@ -24,6 +24,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -102,7 +103,12 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             self._json({"ok": False, "error": f"invalid policy: {exc}"}, 400)
             return
-        Path(self.policy_path).write_text(text, encoding="utf-8")
+        # Atomic replace: a broker mid-reload must never read a torn file.
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(self.policy_path)),
+                                   suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, self.policy_path)
         self._json({"ok": True, "version": parsed.version,
                     "note": "written; the running broker hot-reloads on file change and audits the reload"})
 

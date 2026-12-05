@@ -20,7 +20,6 @@ from pathlib import Path
 START = 70.0
 FLOOR, CEIL = 0.0, 100.0
 REWARD_PER_CLEAN_CALL = 0.4
-MAX_SCORE_AGE_DAYS = 30
 
 
 class TrustStore:

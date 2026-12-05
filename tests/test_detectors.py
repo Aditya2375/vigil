@@ -127,3 +127,26 @@ def test_model_signal_caution_only(tmp_path, monkeypatch):
     sigs = model_signal.scan(ctx("some borderline text"))
     assert sigs and sigs[0].name == "model.tiebreak" and sigs[0].weight <= model_signal.WEIGHT_CAP
     model_signal._provider = None
+
+
+def test_sensitivity_jump_from_public_fires():
+    """Regression: a jump Public -> Restricted must fire abuse.sensitivity_jump;
+    the old guard confused 'no history' with 'top class was Public'."""
+    from broker.detection import CallContext
+    from broker.detection.abuse import AbuseTracker
+    tracker = AbuseTracker()
+    pub = CallContext(agent="hr", tool="docs.read", arguments={}, text="x",
+                      source="agent", resource_class="Public")
+    assert not any(s.name == "abuse.sensitivity_jump" for s in tracker.scan(pub, True, 60))
+    res = CallContext(agent="hr", tool="drive.read", arguments={}, text="x",
+                      source="agent", resource_class="Restricted")
+    assert any(s.name == "abuse.sensitivity_jump" for s in tracker.scan(res, True, 60))
+
+
+def test_first_call_never_fires_sensitivity_jump():
+    from broker.detection import CallContext
+    from broker.detection.abuse import AbuseTracker
+    tracker = AbuseTracker()
+    first = CallContext(agent="hr", tool="drive.read", arguments={}, text="x",
+                        source="agent", resource_class="Restricted")
+    assert not any(s.name == "abuse.sensitivity_jump" for s in tracker.scan(first, True, 60))

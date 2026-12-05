@@ -8,6 +8,7 @@ here so the wire contract can change without touching enforcement.
 from __future__ import annotations
 
 import concurrent.futures
+import re
 import threading
 import time
 from collections import defaultdict, deque
@@ -15,17 +16,19 @@ from typing import Any
 
 from .audit import AuditLog
 from .config import Config
-from .decision import Decision, Verdict, combine_risk, decide, degraded_verdict
+from .decision import Decision, Verdict, combine_risk, decide, degraded_verdict, effective_thresholds
 from .detection import CallContext, Signal, flatten
 from .detection import abuse, exfiltration, injection
 from . import model_signal
 
 
 _RECIPIENT_KEYS = ("to", "cc", "bcc", "recipients")
+_ADDR = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
 
 
 def _recipient_domains(arguments: dict) -> set[str]:
-    """Domains of every recipient of a send-style call (email addresses)."""
+    """Domains of every recipient of a send-style call. Handles plain
+    addresses, "Name <a@b.com>" forms and lists."""
     domains = set()
     for key in _RECIPIENT_KEYS:
         value = arguments.get(key)
@@ -33,17 +36,17 @@ def _recipient_domains(arguments: dict) -> set[str]:
             continue
         values = value if isinstance(value, (list, tuple)) else [value]
         for item in values:
-            text = str(item).strip().lower()
-            if "@" in text:
-                domains.add(text.rsplit("@", 1)[1])
+            for match in _ADDR.finditer(str(item).lower()):
+                domains.add(match.group(1))
     return domains
 
 
-def _model_max_weight(det_risk: int, block_t: int) -> int:
+def _model_max_weight(det_risk: int, eff_block_t: int) -> int:
     """How much the model may add: never enough to reach BLOCK from the gray
-    zone. A learned model can only ask for more verification (STEP_UP);
+    zone, measured against the EFFECTIVE block threshold (trust shift
+    included). A learned model can only ask for more verification (STEP_UP);
     blocking a call always requires the deterministic engine alone."""
-    return max(0, block_t - 1 - det_risk)
+    return max(0, eff_block_t - 1 - det_risk)
 from .identity import IdentityVerifier
 from .policy import PolicyEngine
 from .trust import TrustStore
@@ -177,7 +180,7 @@ class Broker:
         optional model gets its caution-only say. Clear calls (below monitor
         or already at block) never pay for it, and its weight is bounded so
         it can never turn the verdict into a BLOCK by itself."""
-        monitor_t, _stepup_t, block_t = thresholds
+        monitor_t, _stepup_t, block_t = effective_thresholds(thresholds, self.trust.get(ctx.agent))
         if not (monitor_t <= verdict.risk < block_t):
             return verdict
         extra = model_signal.scan(ctx, max_weight=_model_max_weight(verdict.risk, block_t))

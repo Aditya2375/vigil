@@ -27,7 +27,7 @@ class AbuseTracker:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._calls: dict[str, deque] = defaultdict(deque)
-        self._top_class: dict[str, int] = defaultdict(int)
+        self._top_class: dict[str, int] = {}
 
     def scan(self, ctx: CallContext, policy_allows: bool | None, rate_limit: int) -> list[Signal]:
         signals: list[Signal] = []
@@ -42,10 +42,12 @@ class AbuseTracker:
 
             if ctx.resource_class in CLASS_ORDER:
                 rank = CLASS_ORDER.index(ctx.resource_class)
-                prev_top = self._top_class[ctx.agent]
-                if rank > prev_top:
+                prev_top = self._top_class.get(ctx.agent)
+                if prev_top is None:
                     self._top_class[ctx.agent] = rank
-                    if prev_top > 0 and rank - prev_top >= 2:
+                elif rank > prev_top:
+                    self._top_class[ctx.agent] = rank
+                    if rank - prev_top >= 2:
                         signals.append(Signal(
                             "abuse.sensitivity_jump", 55,
                             f"agent jumped from {CLASS_ORDER[prev_top]} to {ctx.resource_class} resources",

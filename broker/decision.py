@@ -47,6 +47,18 @@ class Verdict:
 DEFAULT_THRESHOLDS: tuple[int, int, int] = (25, 55, 80)
 
 
+def effective_thresholds(thresholds: tuple[int, int, int], trust: float) -> tuple[int, int, int]:
+    """Thresholds after the adaptive-trust shift. Trusted agents get slack,
+    flagged agents get tightened thresholds (bounded so policy intent stays
+    intact)."""
+    monitor_t, stepup_t, block_t = thresholds
+    shift = max(-8, min(8, int((70 - trust) / 7)))
+    monitor_t = max(10, monitor_t - shift)
+    stepup_t = max(monitor_t + 5, stepup_t - shift)
+    block_t = max(stepup_t + 5, block_t - shift)
+    return monitor_t, stepup_t, block_t
+
+
 def combine_risk(signals: list[Signal]) -> int:
     """Soft-union: several medium signals compound instead of capping at max."""
     risk = 0.0
@@ -131,12 +143,8 @@ def decide(
     if ctx.resource_class:
         risk = min(100, risk + CLASS_BONUS.get(ctx.resource_class, 20))
 
-    # Adaptive trust shifts thresholds: trusted agents get slack, flagged
-    # agents get tightened thresholds (bounded so policy intent stays intact).
-    shift = max(-8, min(8, int((70 - trust) / 7)))  # bounded: trust never rewrites policy intent
-    monitor_t = max(10, monitor_t - shift)
-    stepup_t = max(monitor_t + 5, stepup_t - shift)
-    block_t = max(stepup_t + 5, block_t - shift)
+    # Adaptive trust shifts thresholds (see effective_thresholds).
+    monitor_t, stepup_t, block_t = effective_thresholds(thresholds, trust)
 
     if hard_deny or risk >= block_t:
         decision = Decision.BLOCK
