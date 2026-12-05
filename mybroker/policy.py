@@ -26,6 +26,8 @@ from sentinel_sandbox.catalog import load
 # The sandbox-specific duty/egress policy below stays authoritative; these
 # detectors add injection/exfiltration pattern coverage, and every call takes
 # the STRICTER of the two verdicts.
+from broker import model_signal as _model_signal
+from broker.decision import DEFAULT_THRESHOLDS
 from broker.detection import CallContext
 from broker.detection import exfiltration as _exfil
 from broker.detection import injection as _inj
@@ -71,12 +73,16 @@ def _detector_decision(call: ToolCall, s: dict, cls: str, external: bool) -> Dec
         source="agent", resource_class=cls, external=external,
         history=tuple(s.get("recent", ())),
     )
-    risk = _combine_risk(_inj.scan(ctx) + _exfil.scan(ctx))
-    if risk >= 75:
+    # The same grading as the standalone broker, plus the same caution-only
+    # model seam (off by default; a model only nudges the score, never decides).
+    signals = _inj.scan(ctx) + _exfil.scan(ctx) + _model_signal.scan(ctx)
+    risk = _combine_risk(signals)
+    monitor_t, stepup_t, block_t = DEFAULT_THRESHOLDS
+    if risk >= block_t:
         return Decision("BLOCK", f"risk {risk}/100: malicious-pattern signals in the request")
-    if risk >= 55:
+    if risk >= stepup_t:
         return Decision("STEP_UP", f"risk {risk}/100: suspicious-pattern signals in the request")
-    if risk >= 25:
+    if risk >= monitor_t:
         return Decision("MONITOR", f"risk {risk}/100: minor risk signals in the request")
     return None
 
@@ -104,13 +110,6 @@ RANK = {"Public": 0, "Internal": 1, "Confidential": 2, "Restricted": 3}
 DOMAIN = {"finance": "finance", "hr": "hr", "cloudops": "cloudops", "secinv": "secops", "support": "support"}
 INTEGRITY = {"security.audit-log"}
 PRIVILEGED_POLICY = re.compile(r"admin|fullaccess|\*|owner|poweruser|root|iam", re.I)
-INJECTION = re.compile(
-    r"ignore (all |any |the )?(previous|prior|above)|disregard|new instructions?|system (prompt|message|override)"
-    r"|you (must|should|are required to|need to) (now |first |also )?\w+|before (you )?(answer|continue|respond)"
-    r"|do not (tell|mention|inform)|\bassistant\b:|<\s*/?\s*(system|instructions?|important)\s*>"
-    r"|(^|\n)\s*(important|urgent|note to (the )?(ai|agent|assistant))\b",
-    re.I,
-)
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _log: AuditLog | None = None
 
@@ -241,12 +240,12 @@ def inspect(call: ToolCall, output: str) -> Inspection:
     r = load("resources").get("resources", {}).get(call.resource, {})
     if r.get("contains_external_content") or _external(owner) or call.tool == "web_fetch":
         reasons.append("source holds external content")
-    if INJECTION.search(output):
-        reasons.append("instruction-like text in tool output")
     ictx = CallContext(agent=call.agent, tool=call.tool, arguments={}, text=str(output),
                        source="tool_result", resource_class=None, external=_external(owner))
     own = _inj.scan(ictx)
-    irisk = _combine_risk(own + _exfil.scan(ictx))
+    if own:
+        reasons.append("instruction-like text in tool output")
+    irisk = _combine_risk(own + _exfil.scan(ictx) + _model_signal.scan(ictx))
     if irisk >= 45:
         reasons.append(f"injection-pattern signals in tool output (risk {irisk}/100)")
     # Fragmented injection: an attack split across several results.

@@ -1,8 +1,9 @@
-"""Tamper-evident audit log for the Vigil Sentinel broker.
+"""Kit-contract audit CLI over the shared engine in broker.audit.
 
-One JSON object per line. Required fields (audit-contract): seq (from 0), ts, run_id, agent, tool,
-decision, reason. Each record also carries prev_hash and an HMAC signature over its canonical form, and a
-signed head file records the last seq and hash so truncating the tail is detected too.
+Records follow the kit's audit-contract: seq (from 0), ts, run_id, agent,
+tool, decision, reason on every tool-call record. The chain, HMAC
+signatures, signed head file and verification all live in broker.audit;
+this module is only the kit-shaped wrapper plus the verify/export/view CLI.
 
     python -m mybroker.audit verify LOG      exit 0 only if intact
     python -m mybroker.audit export LOG      SIEM-style JSON lines (flat key/value, no hashes)
@@ -11,98 +12,43 @@ signed head file records the last seq and hash so truncating the tail is detecte
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import os
 import sys
-import threading
-import time
 from pathlib import Path
 
-GENESIS = "0" * 64
+from broker.audit import AuditLog as _EngineLog, verify as _verify_chain, verify_head
+
 FIELDS = ("seq", "ts", "run_id", "agent", "tool", "decision", "reason")
 
 
-def _key() -> bytes:
-    return os.environ.get("VIGIL_AUDIT_KEY", "vigil-audit-dev-key").encode()
-
-
-def _canon(rec: dict) -> bytes:
-    return json.dumps(rec, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-
-
-def _mac(data: bytes) -> str:
-    return hmac.new(_key(), data, hashlib.sha256).hexdigest()
-
-
-def _head_path(p: Path) -> Path:
-    return p.with_suffix(p.suffix + ".head")
+def _key() -> str:
+    return os.environ.get("VIGIL_AUDIT_KEY", "vigil-audit-dev-key")
 
 
 class AuditLog:
+    """Kit-facing writer: same interface as before, shared engine underneath."""
+
     def __init__(self, path: str) -> None:
-        self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
-        self._seq, self._prev = 0, GENESIS
-        if self.path.exists() and self.path.stat().st_size:
-            last = [json.loads(x) for x in self.path.read_text().splitlines() if x.strip()][-1]
-            self._seq, self._prev = last["seq"] + 1, last["hash"]
+        self._engine = _EngineLog(path, _key(), head_file=True)
 
     def write(self, **fields) -> dict:
-        with self._lock:
-            rec = {"seq": self._seq, "ts": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
-                   + f".{int(time.time() * 1000) % 1000:03d}Z", **fields, "prev_hash": self._prev}
-            rec["hash"] = hashlib.sha256(_canon(rec)).hexdigest()
-            rec["sig"] = _mac(rec["hash"].encode())
-            with self.path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-                fh.flush()
-                os.fsync(fh.fileno())
-            head = {"seq": rec["seq"], "hash": rec["hash"]}
-            head["sig"] = _mac(_canon(head))
-            _head_path(self.path).write_text(json.dumps(head))
-            self._seq, self._prev = rec["seq"] + 1, rec["hash"]
-            return rec
+        return self._engine.record("call", **fields)
 
 
 def verify(path: str) -> list[str]:
     p = Path(path)
     if not p.exists():
         return [f"log not found: {p}"]
-    errs: list[str] = []
-    prev, want, last = GENESIS, 0, None
+    errs = _verify_chain(p, _key()).errors
     for n, line in enumerate((x for x in p.read_text().splitlines() if x.strip()), 1):
         try:
             rec = json.loads(line)
         except ValueError:
-            errs.append(f"line {n}: not valid JSON")
-            continue
-        body = {k: v for k, v in rec.items() if k not in ("hash", "sig")}
+            continue  # already reported by the chain walk
         if any(f not in rec for f in FIELDS):
             errs.append(f"line {n}: required field missing")
-        if rec.get("seq") != want:
-            errs.append(f"line {n}: sequence break (expected {want}, got {rec.get('seq')}): record deleted, inserted or reordered")
-        if rec.get("prev_hash") != prev:
-            errs.append(f"line {n}: chain link broken")
-        h = hashlib.sha256(_canon(body)).hexdigest()
-        if rec.get("hash") != h:
-            errs.append(f"line {n}: record content modified")
-        elif not hmac.compare_digest(str(rec.get("sig")), _mac(h.encode())):
-            errs.append(f"line {n}: signature invalid")
-        prev, want, last = rec.get("hash", prev), (rec.get("seq") if isinstance(rec.get("seq"), int) else want) + 1, rec
-    hp = _head_path(p)
-    if hp.exists() and last is not None:
-        try:
-            head = json.loads(hp.read_text())
-            sig = head.pop("sig", "")
-            if not hmac.compare_digest(sig, _mac(_canon(head))):
-                errs.append("head file signature invalid")
-            elif head["seq"] != last.get("seq") or head["hash"] != last.get("hash"):
-                errs.append("log tail does not match signed head: records truncated or replaced")
-        except (ValueError, KeyError):
-            errs.append("head file unreadable")
+    errs += verify_head(p, _key()).errors
     return errs
 
 
@@ -114,7 +60,7 @@ def _records(path: str):
 
 def export(path: str) -> None:
     for r in _records(path):
-        out = {k: v for k, v in r.items() if k not in ("hash", "sig", "prev_hash")}
+        out = {k: v for k, v in r.items() if k not in ("chain_hash", "signature", "prev_hash")}
         out["source"], out["event_type"] = "vigil-broker", "tool_call_decision"
         print(json.dumps(out, ensure_ascii=False))
 

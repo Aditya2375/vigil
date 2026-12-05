@@ -40,7 +40,7 @@ def test_audit_chain_and_tamper(tmp_path):
     assert verify(path, "k").ok
     lines = path.read_text().splitlines()
     r = json.loads(lines[1])
-    r["details"]["i"] = 99
+    r["i"] = 99
     lines[1] = json.dumps(r)
     path.write_text("\n".join(lines) + "\n")
     assert not verify(path, "k").ok

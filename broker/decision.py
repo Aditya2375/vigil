@@ -41,6 +41,12 @@ class Verdict:
     degraded: bool = False     # True when a detector failed and fail-policy applied
 
 
+# Default (monitor, step-up, block) thresholds on the combined 0-100 risk
+# score. Both the standalone broker (via config defaults) and the Sentinel
+# kit adapter decide on these, so the two paths grade risk identically.
+DEFAULT_THRESHOLDS: tuple[int, int, int] = (25, 55, 80)
+
+
 def combine_risk(signals: list[Signal]) -> int:
     """Soft-union: several medium signals compound instead of capping at max."""
     risk = 0.0

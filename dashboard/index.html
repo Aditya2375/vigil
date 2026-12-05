@@ -98,7 +98,7 @@ function line(el, values, color, w=430, h=170) {
 async function refresh() {
   let records = [];
   try { records = await (await fetch("/api/records", {cache:"no-store"})).json(); } catch (e) {}
-  const dec = records.filter(r => r.event === "decision").map(r => ({...r.details, ts: r.ts}));
+  const dec = records.filter(r => r.event === "decision");
   document.getElementById("mCalls").textContent = dec.length;
   document.getElementById("mBlocked").textContent = dec.filter(d => d.decision === "BLOCK").length;
   document.getElementById("mStepup").textContent = dec.filter(d => d.decision === "STEP_UP_VALIDATION").length;

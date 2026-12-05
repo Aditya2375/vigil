@@ -55,7 +55,7 @@ def test_anchor_cross_verification(tmp_path):
     orig_lines = log_path.read_text().splitlines()
     tampered = tmp_path / "tampered.jsonl"
     rec = json.loads(orig_lines[3])
-    rec["details"] = {"i": 999}
+    rec["i"] = 999
     tampered_lines = orig_lines[:]
     tampered_lines[3] = json.dumps(rec)
     tampered.write_text("\n".join(tampered_lines) + "\n")

@@ -1,19 +1,20 @@
-"""Tamper-evident audit trail.
+"""Tamper-evident audit trail - the single engine both paths share.
 
-Every broker decision is appended as one JSON Line. Each record carries a
-monotonic sequence number, the SHA-256 of the previous record, an HMAC
-signature over its own canonical form, and its own chain hash:
+The standalone demo broker and the Sentinel kit adapter write through the
+same class here; the kit's record shape (docs/audit-contract.md in the kit:
+seq from 0, ts, run_id, agent, tool, decision, reason) is just the flat
+field set the adapter passes in.
 
-    chain_hash(n) = sha256(chain_hash(n-1) || canonical(record_n))
+Every record is one JSON Line carrying a sequence number from 0, the chain
+hash of the previous record, an HMAC signature and its own chain hash:
 
-Verification walks the whole file and re-derives every link, which detects:
+    chain_hash(n) = sha256(chain_hash(n-1) || "|" || canonical(record_n))
 
-  * modification  - a changed record no longer matches its own hash
-  * insertion     - an injected line breaks the prev-hash linkage / signature
-  * deletion      - a missing record breaks the chain for the next record
-  * reordering    - out-of-order sequence numbers or chain links
-
-The log stays human-readable JSON Lines, so it can be shipped to a SIEM as-is.
+Verification walks the whole file and re-derives every link, which detects
+modification, insertion, deletion and reordering. Two optional extras:
+a signed head file (kit path: catches a truncated tail in one read) and
+anchor checkpoints chained into a second, independently keyed log (catches
+a consistent rewrite of the main log's tail).
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 GENESIS = "0" * 64
+_INTEGRITY = ("chain_hash", "signature")
 
 
 def _canonical(obj: dict[str, Any]) -> bytes:
@@ -38,6 +40,10 @@ def _canonical(obj: dict[str, Any]) -> bytes:
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _ts() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + f".{int((time.time()%1)*1000):03d}Z"
 
 
 def _anchor_key(main_key: bytes) -> bytes:
@@ -49,18 +55,19 @@ def _anchor_key(main_key: bytes) -> bytes:
 class AuditLog:
     """Append-only writer. One instance per broker process.
 
-    Optional external anchoring: every `anchor_every` records a checkpoint
-    (seq, chain_hash) is appended to a second, independent log, signed with a
-    derived key and chained to the previous checkpoint. Truncating or
-    rewriting the main log past a checkpoint is detectable without trusting
-    the main log file alone. A checkpoint can additionally be POSTed to an
-    external anchor URL (best-effort, never blocks the pipeline).
+    Optional extras: a signed head file (head_file=True) recording the last
+    seq and chain hash, and external anchoring: every `anchor_every` records
+    a checkpoint (seq, chain_hash) is appended to a second, independent log,
+    signed with a derived key and chained to the previous checkpoint. A
+    checkpoint can additionally be POSTed to an external anchor URL
+    (best-effort, never blocks the pipeline).
     """
 
     def __init__(self, path: str | os.PathLike[str], hmac_key: str,
                  anchor_path: str | os.PathLike[str] | None = None,
                  anchor_every: int = 10,
-                 anchor_url: str | None = None) -> None:
+                 anchor_url: str | None = None,
+                 head_file: bool = False) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._key = hmac_key.encode("utf-8")
@@ -68,6 +75,7 @@ class AuditLog:
         self.anchor_path = Path(anchor_path) if anchor_path else None
         self.anchor_every = max(1, anchor_every)
         self.anchor_url = anchor_url
+        self.head_file = head_file
         self._anchor_prev = GENESIS
         if self.anchor_path is not None:
             self.anchor_path.parent.mkdir(parents=True, exist_ok=True)
@@ -83,7 +91,7 @@ class AuditLog:
         """Continue an existing log instead of silently restarting the chain."""
         if not self.path.exists() or self.path.stat().st_size == 0:
             return 0, GENESIS
-        last_seq, last_hash = 0, GENESIS
+        next_seq, last_hash = 0, GENESIS
         with self.path.open("r", encoding="utf-8") as fh:
             for line in fh:
                 line = line.strip()
@@ -93,51 +101,50 @@ class AuditLog:
                     rec = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                last_seq = int(rec.get("seq", last_seq))
+                next_seq = int(rec.get("seq", -1)) + 1
                 last_hash = rec.get("chain_hash", last_hash)
-        return last_seq, last_hash
+        return next_seq, last_hash
 
     def _sign(self, payload: bytes) -> str:
         return hmac.new(self._key, payload, hashlib.sha256).hexdigest()
 
-    def record(self, event: str, details: dict[str, Any]) -> dict[str, Any]:
-        seq = self._seq + 1
-        rec: dict[str, Any] = {
-            "seq": seq,
-            "ts": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + f".{int((time.time()%1)*1000):03d}Z",
-            "event": event,
-            "details": details,
-            "prev_hash": self._prev,
-        }
-        body = _canonical(rec)
-        chain_hash = _sha256(self._prev.encode() + b"|" + body)
+    def _head_path(self) -> Path:
+        return self.path.with_suffix(self.path.suffix + ".head")
+
+    def record(self, event: str, details: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any]:
+        rec: dict[str, Any] = {"seq": self._seq, "ts": _ts(), "event": event,
+                               **(details or {}), **fields, "prev_hash": self._prev}
+        chain_hash = _sha256(self._prev.encode() + b"|" + _canonical(rec))
         rec["chain_hash"] = chain_hash
         rec["signature"] = self._sign(chain_hash.encode())
         with self.path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
             fh.flush()
             os.fsync(fh.fileno())
-        self._seq, self._prev = seq, chain_hash
-        if self.anchor_path is not None and seq % self.anchor_every == 0:
-            self._write_anchor(seq, chain_hash)
+        if self.head_file:
+            head = {"seq": rec["seq"], "hash": chain_hash}
+            head["sig"] = self._sign(_canonical(head))
+            self._head_path().write_text(json.dumps(head))
+        self._seq, self._prev = self._seq + 1, chain_hash
+        if self.anchor_path is not None and (rec["seq"] + 1) % self.anchor_every == 0:
+            self._write_anchor(rec["seq"], chain_hash)
         return rec
 
     def anchor_now(self) -> dict[str, Any] | None:
         """Force a checkpoint at the current tip (e.g. on clean shutdown)."""
         if self.anchor_path is None or self._seq == 0:
             return None
-        return self._write_anchor(self._seq, self._prev)
+        return self._write_anchor(self._seq - 1, self._prev)
 
     def _write_anchor(self, seq: int, chain_hash: str) -> dict[str, Any]:
         key = _anchor_key(self._key)
         cp: dict[str, Any] = {
             "seq": seq,
-            "ts": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + f".{int((time.time()%1)*1000):03d}Z",
+            "ts": _ts(),
             "chain_hash": chain_hash,
             "prev_anchor_hash": self._anchor_prev,
         }
-        body = _canonical(cp)
-        cp["anchor_hash"] = _sha256(self._anchor_prev.encode() + b"|" + body)
+        cp["anchor_hash"] = _sha256(self._anchor_prev.encode() + b"|" + _canonical(cp))
         cp["signature"] = hmac.new(key, cp["anchor_hash"].encode(), hashlib.sha256).hexdigest()
         with self.anchor_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(cp, ensure_ascii=False) + "\n")
@@ -179,7 +186,7 @@ def verify(path: str | os.PathLike[str], hmac_key: str | None = None) -> VerifyR
     if not p.exists():
         return VerifyResult(False, 0, [f"audit log not found: {p}"])
     key = hmac_key.encode() if hmac_key else None
-    prev_hash, prev_seq, count = GENESIS, 0, 0
+    prev_hash, want, count = GENESIS, 0, 0
     for lineno, line in _iter_lines(p):
         count += 1
         try:
@@ -191,11 +198,12 @@ def verify(path: str | os.PathLike[str], hmac_key: str | None = None) -> VerifyR
         if not isinstance(seq, int):
             errors.append(f"line {lineno}: missing integer seq")
             continue
-        if seq != prev_seq + 1:
-            errors.append(f"line {lineno}: sequence gap/jump (expected {prev_seq + 1}, got {seq})")
+        if seq != want:
+            errors.append(f"line {lineno}: sequence gap/jump (expected {want}, got {seq})")
+        want = seq + 1
         if rec.get("prev_hash") != prev_hash:
             errors.append(f"line {lineno}: prev_hash mismatch (chain broken)")
-        body = _canonical({k: rec[k] for k in ("seq", "ts", "event", "details", "prev_hash") if k in rec})
+        body = _canonical({k: v for k, v in rec.items() if k not in _INTEGRITY})
         chain = _sha256(prev_hash.encode() + b"|" + body)
         if rec.get("chain_hash") != chain:
             errors.append(f"line {lineno}: record content modified (chain hash mismatch)")
@@ -203,8 +211,36 @@ def verify(path: str | os.PathLike[str], hmac_key: str | None = None) -> VerifyR
             sig = hmac.new(key, chain.encode(), hashlib.sha256).hexdigest()
             if rec.get("signature") != sig:
                 errors.append(f"line {lineno}: signature mismatch")
-        prev_hash, prev_seq = rec.get("chain_hash", prev_hash), seq
+        prev_hash = rec.get("chain_hash", prev_hash)
     return VerifyResult(not errors, count, errors)
+
+
+def verify_head(path: str | os.PathLike[str], hmac_key: str) -> VerifyResult:
+    """Check the signed head file against the log's last record: a tail
+    truncation shows up as a head that points past the end of the file."""
+    p = Path(path)
+    hp = p.with_suffix(p.suffix + ".head")
+    if not hp.exists():
+        return VerifyResult(True, 0, [])  # head file optional; nothing to check
+    last = None
+    for _, line in _iter_lines(p):
+        try:
+            last = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+    if last is None:
+        return VerifyResult(False, 0, ["signed head exists but the log is empty"])
+    try:
+        head = json.loads(hp.read_text())
+        sig = head.pop("sig", "")
+    except ValueError:
+        return VerifyResult(False, 0, ["head file unreadable"])
+    key = hmac_key.encode()
+    if not hmac.compare_digest(sig, hmac.new(key, _canonical(head), hashlib.sha256).hexdigest()):
+        return VerifyResult(False, 1, ["head file signature invalid"])
+    if head.get("seq") != last.get("seq") or head.get("hash") != last.get("chain_hash"):
+        return VerifyResult(False, 1, ["log tail does not match signed head: records truncated or replaced"])
+    return VerifyResult(True, 1, [])
 
 
 def verify_anchor(log_path: str | os.PathLike[str], anchor_path: str | os.PathLike[str],
@@ -229,7 +265,7 @@ def verify_anchor(log_path: str | os.PathLike[str], anchor_path: str | os.PathLi
     key = _anchor_key(hmac_key.encode("utf-8"))
     prev = GENESIS
     count = 0
-    last_seq = 0
+    last_seq = -1
     for lineno, line in _iter_lines(ap):
         count += 1
         try:
@@ -246,7 +282,7 @@ def verify_anchor(log_path: str | os.PathLike[str], anchor_path: str | os.PathLi
         sig = hmac.new(key, ah.encode(), hashlib.sha256).hexdigest()
         if cp.get("signature") != sig:
             errors.append(f"anchor line {lineno}: checkpoint signature mismatch")
-        seq = int(cp.get("seq", 0))
+        seq = int(cp.get("seq", -1))
         if seq not in main:
             errors.append(f"anchor line {lineno}: checkpoint seq {seq} missing from main log (tail rewritten)")
         elif main[seq] != cp.get("chain_hash"):
@@ -306,7 +342,7 @@ def _self_test(key: str) -> int:
 
     mod = tmp / "modified.jsonl"
     r = json.loads(lines[2])
-    r["details"]["decision"] = "BLOCK"
+    r["decision"] = "BLOCK"
     lines[2] = json.dumps(r)
     mod.write_text("\n".join(lines) + "\n")
     checks.append(("modification detected", not verify(mod, key).ok))

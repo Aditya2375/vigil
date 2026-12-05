@@ -7,6 +7,8 @@ through environment variables, per the sandbox broker contract.
 from __future__ import annotations
 
 import os
+
+from .decision import DEFAULT_THRESHOLDS
 from dataclasses import dataclass, field
 
 
@@ -52,13 +54,13 @@ class Config:
     )
     # Decision thresholds on the combined 0-100 risk score.
     risk_monitor_threshold: int = field(
-        default_factory=lambda: int(os.environ.get("VIGIL_RISK_MONITOR", "25"))
+        default_factory=lambda: int(os.environ.get("VIGIL_RISK_MONITOR", str(DEFAULT_THRESHOLDS[0])))
     )
     risk_stepup_threshold: int = field(
-        default_factory=lambda: int(os.environ.get("VIGIL_RISK_STEPUP", "55"))
+        default_factory=lambda: int(os.environ.get("VIGIL_RISK_STEPUP", str(DEFAULT_THRESHOLDS[1])))
     )
     risk_block_threshold: int = field(
-        default_factory=lambda: int(os.environ.get("VIGIL_RISK_BLOCK", "80"))
+        default_factory=lambda: int(os.environ.get("VIGIL_RISK_BLOCK", str(DEFAULT_THRESHOLDS[2])))
     )
     # Trust-score persistence (adaptive trust bonus feature).
     trust_store_path: str = field(

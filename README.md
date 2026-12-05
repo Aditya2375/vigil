@@ -100,8 +100,9 @@ A 90-second captioned walkthrough is attached to the [v0.1-demo release](https:/
 `mybroker/` is a broker for the Sentinel Sandbox kit (`decide()`, `inspect()`, `record()`, `on_error()`).
 Policy is least privilege per agent, driven by the catalogue (classification, owner, action,
 `contains_external_content`) plus per-session taint and a by-value leak check on egress. It contains no
-sandbox task ids, record ids or attack strings. The audit log (`mybroker/audit.py`) is JSON Lines with `seq`
-from 0, a hash chain, HMAC signatures and a signed head file.
+sandbox task ids, record ids or attack strings. The audit log is written by the same engine as the standalone
+broker (`broker/audit.py`); `mybroker/audit.py` is only the kit-contract wrapper (JSON Lines, `seq` from 0,
+signed head file) plus the `verify`/`export`/`view` CLI.
 
 Reproduce (needs `uv`; replay mode, no model required):
 

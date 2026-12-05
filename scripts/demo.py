@@ -91,7 +91,7 @@ def main() -> int:
 
     lines = open(cfg.audit_log_path).read().splitlines()
     tampered = json.loads(lines[3])
-    tampered["details"]["decision"] = "ALLOW"
+    tampered["decision"] = "ALLOW"
     lines[3] = json.dumps(tampered)
     tampered_path = os.path.join(tmp, "tampered.jsonl")
     open(tampered_path, "w").write("\n".join(lines) + "\n")
