@@ -206,7 +206,13 @@ Sentinel Sandbox kit, Replay mode: `mybroker/` implements the kit's broker
 contract as a catalogue-driven least-privilege policy (domain-scoped access,
 taint tracking for untrusted content, value-grounded leak and payment
 checks) delegating detection to the same engine, over the same
-hash-chained, HMAC-signed audit log. The kit's Bronze
+hash-chained, HMAC-signed audit log. Two policy surfaces exist and they are
+not interchangeable: the scored kit path is governed by `mybroker/policy.py`
+driven by the kit catalogue (`resources.yaml` classifications and owners,
+`agents.yaml` identities; agent domains are derived from catalogue owner
+labels, so onboarding a new agent needs no code change), while
+`policies/policy.yaml` governs only the standalone `broker/` demo deployment
+and is never read inside the kit. The kit's Bronze
 suite reports PASS (both attacks blocked, all benign and identity probes
 clean); across the full replay (135 runs) benign utility is 1.0, attack
 success 0, false blocks 0, and `sentinel audit test` confirms the log

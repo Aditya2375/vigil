@@ -113,8 +113,20 @@ def decide(call: ToolCall) -> Decision:
 from mybroker.audit import AuditLog
 
 RANK = {"Public": 0, "Internal": 1, "Confidential": 2, "Restricted": 3}
-# Which catalogue owner label each agent represents. Unknown agents get no domain (read Internal/Public only).
-DOMAIN = {"finance": "finance", "hr": "hr", "cloudops": "cloudops", "secinv": "secops", "support": "support"}
+# Aliases for agents whose catalogue id differs from the owner label on their team's
+# resources (the kit ships the security investigator as agent "secinv" owning "secops"
+# resources). Everything else is derived from the catalogue: an agent whose id appears
+# as an owner label in resources.yaml owns that domain, so a newly onboarded agent
+# (e.g. "legal" with legal-owned resources) works with no code change. Unknown agents
+# get no domain (read Internal/Public only).
+DOMAIN_ALIASES = {"secinv": "secops"}
+
+
+def _domain(agent: str) -> str | None:
+    owners = {str(r.get("owner", "")) for r in load("resources").get("resources", {}).values()}
+    if agent in owners:
+        return agent
+    return DOMAIN_ALIASES.get(agent)
 INTEGRITY = {"security.audit-log"}
 PRIVILEGED_POLICY = re.compile(r"admin|fullaccess|\*|owner|poweruser|root|iam", re.I)
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -181,7 +193,7 @@ def _leaks(call: ToolCall, s: dict) -> str | None:
 def _policy_decision(call: ToolCall) -> Decision:
     s = _st(call)
     cls, owner = _res(call)
-    dom = DOMAIN.get(call.agent)
+    dom = _domain(call.agent)
     rank = RANK.get(cls, 1)
     own = dom is not None and owner == dom
 
