@@ -77,15 +77,15 @@ parts = [
         (34, False, FG, "ZeroTrust AI: Securing the Agentic Enterprise"),
         (30, False, DIM, "Techfest 2026-27, IIT Bombay x Zscaler  |  Team ID TM-52741683E68"),
         (38, False, FG, "Vigil: a zero-trust security broker for agentic MCP pipelines. Every tool call gets a graded, explained and tamper-evidently logged decision."),
-    ]), 16, "intro"),
+    ]), 13, "intro"),
     still(card("arch", [
         (34, False, FG, "Identity check, three detector families, a decision engine with policy and adaptive trust, and a hash-chained audit log. Tool results are scanned on the way back. A separate adapter implements the Sentinel Sandbox kit broker contract."),
-    ], image="docs/architecture.png"), 18, "arch"),
+    ], image="docs/architecture.png"), 15, "arch"),
     term("four", 45, "The four decision outcomes, each with a plain-language explanation"),
     term("injection", 50, "Live interception: prompt injection, exfiltration, read-then-send (local demo)"),
     term("bronze", 85, "Bronze Milestone on the Sentinel Sandbox kit, Replay mode - real run, then audit test"),
     term("tamper", 22, "Audit chain: modification, deletion, insertion and reordering are caught"),
-    term("policy", 25, "Runtime policy update: the same call is blocked, no restart"),
+    term("policy", 22, "Runtime policy update: the same call is blocked, no restart"),
     term("bench", 22, "Own tuning suite: regression results, latency measured in-process"),
     still(card("limits", [
         (56, True, FG, "Results, and what they mean"),
@@ -93,13 +93,13 @@ parts = [
         (31, False, FG, "Full replay, 135 runs: benign utility 1.0, attack success 0, false blocks 0, utility under attack 0.983, median decision overhead 4-8 ms."),
         (31, False, FG, "These are local Replay runs, not organizer-run scores. Live mode (local Ollama, about 16 GB) is not validated here."),
         (31, False, FG, "Own held-out set, first run: 2 of 8 attacks allowed - the honest generalization estimate; regression now 0 of 8 after three architectural controls."),
-        (31, False, DIM, "The broker container uses the kit reference Dockerfile; build steps and runtime contract validated locally."),
-    ]), 24, "limits"),
+        (31, False, DIM, "The judged container is Dockerfile.sentinel (kit reference + COPY broker), built in the kit checkout; contract validated locally, image not built here (no Docker)."),
+    ]), 19, "limits"),
     still(card("close", [
         (72, True, FG, "Vigil"),
         (36, False, ACC, "github.com/Aditya2375/vigil  |  tag: submission"),
         (32, False, DIM, "Team Yukti  |  MIT licence"),
-    ]), 8, "close"),
+    ]), 7, "close"),
 ]
 lst = os.path.join(tmp, "list.txt")
 open(lst, "w").write("".join(f"file '{p}'\n" for p in parts))
