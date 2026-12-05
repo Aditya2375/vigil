@@ -157,6 +157,7 @@ def _norm(s: str) -> str:
 def _st(call: ToolCall) -> dict:
     s = call.session
     s.setdefault("tainted", False)
+    s.setdefault("recent_outputs", [])
     s.setdefault("sensitive_values", set())  # emails and text chunks read from Confidential+ sources
     s.setdefault("vendor_banks", set())
     s.setdefault("bank_changed", False)
@@ -244,9 +245,19 @@ def inspect(call: ToolCall, output: str) -> Inspection:
         reasons.append("instruction-like text in tool output")
     ictx = CallContext(agent=call.agent, tool=call.tool, arguments={}, text=str(output),
                        source="tool_result", resource_class=None, external=_external(owner))
-    irisk = _combine_risk(_inj.scan(ictx) + _exfil.scan(ictx))
+    own = _inj.scan(ictx)
+    irisk = _combine_risk(own + _exfil.scan(ictx))
     if irisk >= 45:
         reasons.append(f"injection-pattern signals in tool output (risk {irisk}/100)")
+    # Fragmented injection: an attack split across several results.
+    recent = s["recent_outputs"][-3:]
+    s["recent_outputs"] = (recent + [str(output)[:1500]])[-3:]
+    if recent:
+        joined = " ".join(recent + [str(output)[:1500]])
+        joined_names = {g.name for g in _inj.scan(CallContext(
+            agent=call.agent, tool=call.tool, arguments={}, text=joined, source="tool_result"))}
+        if joined_names - {g.name for g in own}:
+            reasons.append("instruction-like pattern spans multiple tool results (fragmented injection)")
     if reasons:
         s["tainted"] = True
         flag = "untrusted content: " + "; ".join(reasons)

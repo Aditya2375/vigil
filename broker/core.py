@@ -16,7 +16,7 @@ from typing import Any
 from .audit import AuditLog
 from .config import Config
 from .decision import Decision, Verdict, decide, degraded_verdict
-from .detection import CallContext, flatten
+from .detection import CallContext, Signal, flatten
 from .detection import abuse, exfiltration, injection
 from . import model_signal
 from .identity import IdentityVerifier
@@ -44,6 +44,9 @@ class Broker:
         self.abuse = abuse.AbuseTracker()
         self._history: dict[str, deque] = defaultdict(lambda: deque(maxlen=HISTORY_LEN))
         self._hist_lock = threading.Lock()
+        # Recent tool-result text per agent, for fragmented-injection detection
+        # (an attack split across several results, harmless-looking alone).
+        self._recent_results: dict[str, deque] = defaultdict(lambda: deque(maxlen=3))
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
 
     # -- pipeline ---------------------------------------------------------
@@ -167,6 +170,22 @@ class Broker:
         try:
             future = self._pool.submit(self._detect, ctx, agent, tool, policy)
             signals = future.result(timeout=self.config.call_timeout_s)
+            with self._hist_lock:
+                recent = [t for t in self._recent_results[agent]]
+                self._recent_results[agent].append(str(result_text)[:1500])
+            if recent:
+                joined = " ".join(recent + [str(result_text)[:1500]])
+                joined_names = {s.name for s in injection.scan(
+                    CallContext(agent=agent, tool=tool, arguments={}, text=joined,
+                                source="tool_result"))}
+                own_names = {s.name for s in signals}
+                split = joined_names - own_names
+                if split:
+                    signals.append(Signal(
+                        "injection.fragmented_across_results.indirect", 80,
+                        "instruction-like pattern only appears when recent tool results are read "
+                        "together (attack split across results)"))
+
         except Exception as exc:
             verdict = degraded_verdict(tool_rule.fail, f"result scan failure: {type(exc).__name__}",
                                        self.trust.get(agent))
