@@ -25,6 +25,7 @@ import hmac
 import json
 import os
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,6 +72,9 @@ class AuditLog:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._key = hmac_key.encode("utf-8")
+        # record() is a read-modify-write of (seq, prev): without a lock two
+        # concurrent callers would mint the same seq and fork the chain.
+        self._lock = threading.Lock()
         self._seq, self._prev = self._resume()
         self.anchor_path = Path(anchor_path) if anchor_path else None
         self.anchor_every = max(1, anchor_every)
@@ -131,6 +135,10 @@ class AuditLog:
         return self.path.with_suffix(self.path.suffix + ".head")
 
     def record(self, event: str, details: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any]:
+        with self._lock:
+            return self._record_locked(event, details, **fields)
+
+    def _record_locked(self, event: str, details: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any]:
         rec: dict[str, Any] = {"seq": self._seq, "ts": _ts(), "event": event,
                                **(details or {}), **fields, "prev_hash": self._prev}
         chain_hash = _sha256(self._prev.encode() + b"|" + _canonical(rec))

@@ -256,3 +256,26 @@ def test_non_dict_arguments_do_not_crash(tmp_path):
                             "arguments": "a raw string, not a dict",
                             "identity_token": token, "resource_class": "Internal"})
     assert resp["decision"] in ("ALLOW", "ALLOW_WITH_MONITORING", "STEP_UP_VALIDATION", "BLOCK")
+
+
+def test_audit_concurrent_writers_keep_chain_intact(tmp_path):
+    """Two threads recording at once must never mint duplicate seqs or fork
+    the chain: the writer serialises its read-modify-write."""
+    import threading
+    from broker.audit import AuditLog, verify
+    p = tmp_path / "audit.jsonl"
+    log = AuditLog(p, "key")
+
+    def writer(n):
+        for i in range(25):
+            log.record("decision", run_id=f"r{n}", agent=f"a{n}", tool="t",
+                       decision="ALLOW", reason=f"{n}-{i}")
+
+    threads = [threading.Thread(target=writer, args=(n,)) for n in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    result = verify(p, "key")
+    assert result.ok, result.errors
+    assert result.records == 100
