@@ -1,0 +1,58 @@
+"""Hot-reload proof: a running broker picks up a policy edit without a
+restart, the reload is audited, and tool-spec changes are audited as their
+own security-relevant event. This is the Round 3 live-editing path."""
+
+import os
+import shutil
+
+from broker.config import Config
+from broker.core import Broker
+
+POLICY = os.path.join(os.path.dirname(__file__), "..", "policies", "policy.yaml")
+
+def _broker(tmp_path):
+    policy = tmp_path / "policy.yaml"
+    # finance's stock policy already denies hrms.* - the edit flips that.
+    policy.write_text(open(POLICY, encoding="utf-8").read(), encoding="utf-8")
+    broker = Broker(Config(policy_path=str(policy),
+                           audit_log_path=str(tmp_path / "audit.jsonl"),
+                           trust_store_path=str(tmp_path / "trust.json")))
+    return broker, policy
+
+
+def _call(broker, tool):
+    return broker.evaluate({"agent": "finance", "tool": tool, "arguments": {"employee": "E-1"},
+                            "identity_token": broker.identity.mint("finance")})
+
+
+def test_policy_edit_takes_effect_without_restart(tmp_path):
+    broker, policy = _broker(tmp_path)
+    before = _call(broker, "hrms.read")
+    assert before["decision"] == "BLOCK"
+    assert "denies tool" in before["explanation"]
+
+    # Edit the file the way an operator would in Round 3: drop the hrms.*
+    # deny and allow hrms.read for finance.
+    text = policy.read_text(encoding="utf-8").replace("      - hrms.*\n", "")
+    text = text.replace("      - payroll.read\n", "      - payroll.read\n      - hrms.read\n", 1)
+    policy.write_text(text, encoding="utf-8")
+
+    result = broker.reload_policy()
+    assert result["ok"] is True
+    after = _call(broker, "hrms.read")
+    assert "denies tool" not in after["explanation"]
+
+    # The reload itself is on the tamper-evident record.
+    log = (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
+    assert "policy_reload" in log
+
+
+def test_tool_spec_change_is_audited(tmp_path):
+    broker, policy = _broker(tmp_path)
+    text = policy.read_text(encoding="utf-8").replace(
+        "erp.read:", "erp.read:  # widened\n", 1).replace(
+        "sensitivity: low", "sensitivity: high", 1)
+    policy.write_text(text, encoding="utf-8")
+    broker.reload_policy()
+    log = (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
+    assert "policy_tool_change" in log

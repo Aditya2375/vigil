@@ -73,6 +73,7 @@ class Broker:
         # (an attack split across several results, harmless-looking alone).
         self._recent_results: dict[str, deque] = defaultdict(lambda: deque(maxlen=3))
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
+        self.policies.on_reload(self._on_policy_reload)
 
     # -- pipeline ---------------------------------------------------------
 
@@ -274,12 +275,15 @@ class Broker:
     # -- runtime policy adaptation ---------------------------------------
 
     def reload_policy(self) -> dict[str, Any]:
-        old = self.policies.get()
         policy = self.policies.reload()
+        return {"ok": True, "version": policy.version}
+
+    def _on_policy_reload(self, old, policy) -> None:
+        """Audit every reload, however it was triggered (explicit reload or
+        the engine noticing an edited file). Tool-definition diffs are
+        security-relevant (rug-pull / policy-swap attempts), so they are
+        audited as their own event, not buried in a generic reload line."""
         self.identity._known = set(policy.agents)
-        # Tool-definition diff: tool spec changes across a reload are
-        # security-relevant (rug-pull / policy-swap attempts), so they are
-        # audited as their own event, not buried in a generic reload line.
         changes = []
         for name in sorted(set(old.tools) | set(policy.tools)):
             if name not in old.tools:
@@ -291,7 +295,6 @@ class Broker:
         self.audit.record("policy_reload", {"version": policy.version, "agents": sorted(policy.agents)})
         if changes:
             self.audit.record("policy_tool_change", {"version": policy.version, "changes": changes})
-        return {"ok": True, "version": policy.version}
 
     # -- step-up resolution -----------------------------------------------
 
