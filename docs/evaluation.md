@@ -5,7 +5,7 @@ fontsize: 11pt
 
 # Vigil: Security Evaluation Report
 
-**Team Do You Care, ZeroTrust AI: Securing the Agentic Enterprise (Techfest 2026-27, IIT Bombay × Zscaler)**
+**Team Yukti, ZeroTrust AI: Securing the Agentic Enterprise (Techfest 2026-27, IIT Bombay × Zscaler)**
 
 ## 1. What this report covers, and what it does not
 

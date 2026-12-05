@@ -1,6 +1,6 @@
 # Vigil: supplementary materials index
 
-Team Do You Care, ZeroTrust AI (Techfest 2026-27)
+Team Yukti, ZeroTrust AI (Techfest 2026-27)
 
 Everything for this submission lives in one Drive folder. This index
 is the master map.

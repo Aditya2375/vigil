@@ -5,7 +5,7 @@ fontsize: 11pt
 
 # Vigil: a zero-trust security broker for agentic MCP pipelines
 
-**Team Do You Care, ZeroTrust AI: Securing the Agentic Enterprise (Techfest 2026-27, IIT Bombay × Zscaler)**
+**Team Yukti, ZeroTrust AI: Securing the Agentic Enterprise (Techfest 2026-27, IIT Bombay × Zscaler)**
 
 ## 1. Problem and design goal
 

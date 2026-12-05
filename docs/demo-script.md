@@ -4,7 +4,7 @@ Format: terminal screen recording with voiceover. Segments marked with
 target timestamps. Keep typing natural; cut dead time, never cut a decision.
 
 ## 0:00-0:35 Team intro
-Camera or title card. "Hi, we're team Do You Care. I'm Aditya, and this is
+Camera or title card. "Hi, we're team Yukti. I'm Aditya, and this is
 Vigil, our zero-trust security broker for AI agents. Vigil sits inline
 between autonomous agents and their MCP tools and answers one question on
 every call: can this agent be trusted to do this, on this data, right now,
@@ -53,7 +53,7 @@ caught the same way; `vigil-audit test` proves all four."
 ## 5:40-6:20 Runtime policy + close
 Edit `policies/policy.yaml` live (deny a tool), make the same call, show the
 new BLOCK with no restart. "Policy updates apply on the next call. Thanks,
-we're Do You Care."
+we're Yukti."
 
 ## Recording notes
 - Terminal font large (18-20 pt), dark theme, 1080p.

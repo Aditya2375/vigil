@@ -72,10 +72,10 @@ def term(name, secs, caption):
 
 parts = [
     still(card("intro", [
-        (88, True, FG, "Team Do You Care"),
-        (40, False, ACC, "Aditya Kulkarni (team leader)    |    Jaideep Thiruveedhi"),
+        (88, True, FG, "Team Yukti"),
+        (40, False, ACC, "Aditya Kulkarni    |    Vaarun Sinha (team leader)"),
         (34, False, FG, "ZeroTrust AI: Securing the Agentic Enterprise"),
-        (30, False, DIM, "Techfest 2026-27, IIT Bombay x Zscaler  |  Team ID TM-5372454C064"),
+        (30, False, DIM, "Techfest 2026-27, IIT Bombay x Zscaler  |  Team ID TM-52741683E68"),
         (38, False, FG, "Vigil: a zero-trust security broker for agentic MCP pipelines. Every tool call gets a graded, explained and tamper-evidently logged decision."),
     ]), 16, "intro"),
     still(card("arch", [
@@ -98,7 +98,7 @@ parts = [
     still(card("close", [
         (72, True, FG, "Vigil"),
         (36, False, ACC, "github.com/Aditya2375/vigil  |  tag: submission"),
-        (32, False, DIM, "Team Do You Care  |  MIT licence"),
+        (32, False, DIM, "Team Yukti  |  MIT licence"),
     ]), 8, "close"),
 ]
 lst = os.path.join(tmp, "list.txt")
