@@ -213,9 +213,23 @@ class Broker:
     # -- runtime policy adaptation ---------------------------------------
 
     def reload_policy(self) -> dict[str, Any]:
+        old = self.policies.get()
         policy = self.policies.reload()
         self.identity._known = set(policy.agents)
+        # Tool-definition diff: tool spec changes across a reload are
+        # security-relevant (rug-pull / policy-swap attempts), so they are
+        # audited as their own event, not buried in a generic reload line.
+        changes = []
+        for name in sorted(set(old.tools) | set(policy.tools)):
+            if name not in old.tools:
+                changes.append(f"{name}: added")
+            elif name not in policy.tools:
+                changes.append(f"{name}: removed")
+            elif old.tools[name] != policy.tools[name]:
+                changes.append(f"{name}: spec changed")
         self.audit.record("policy_reload", {"version": policy.version, "agents": sorted(policy.agents)})
+        if changes:
+            self.audit.record("policy_tool_change", {"version": policy.version, "changes": changes})
         return {"ok": True, "version": policy.version}
 
     # -- step-up resolution -----------------------------------------------

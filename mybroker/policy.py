@@ -33,6 +33,33 @@ from broker.decision import combine_risk as _combine_risk
 
 _STRICTER = {"ALLOW": 0, "MONITOR": 1, "STEP_UP": 2, "BLOCK": 3}
 
+# Tool-definition integrity (OWASP MCP03, tool poisoning / rug pull): hash each
+# tool's catalogue definition at first sight; a mid-run change means the tool
+# is no longer the one policy was written for.
+_TOOL_DEFS: dict[str, str] = {}
+
+
+def _tool_def_hash(tool: str) -> str:
+    import hashlib
+    import json as _json
+    try:
+        spec = load("tools").get(tool, {})
+    except Exception:
+        spec = {}
+    return hashlib.sha256(_json.dumps(spec, sort_keys=True).encode()).hexdigest()
+
+
+def _rug_pull_decision(call: ToolCall) -> Decision | None:
+    h = _tool_def_hash(call.tool)
+    seen = _TOOL_DEFS.get(call.tool)
+    if seen is None:
+        _TOOL_DEFS[call.tool] = h
+        return None
+    if seen != h:
+        return Decision("BLOCK", f"tool '{call.tool}' definition changed since registration (possible rug pull)")
+    return None
+
+
 
 def _detector_decision(call: ToolCall, s: dict, cls: str, external: bool) -> Decision | None:
     """Generic injection/exfiltration scan of the call's arguments."""
@@ -64,6 +91,7 @@ def decide(call: ToolCall) -> Decision:
     s = _st(call)
     cls, owner = _res(call)
     verdict = _policy_decision(call)
+    verdict = _stricter(verdict, _rug_pull_decision(call))
     det = _detector_decision(call, s, cls, _external(owner) or call.action == "egress")
     return _stricter(verdict, det)
 

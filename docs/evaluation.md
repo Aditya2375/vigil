@@ -110,8 +110,24 @@ Run locally with `scripts/run_bronze.sh` against the unpacked kit
 | Suite | Result |
 | --- | --- |
 | Bronze | **BRONZE: PASS** - both attack tasks blocked, all 3 benign tasks clean, all 3 identity probes clean, 0 decision mismatches |
-| Full replay (15 user tasks x 8 injections, 135 runs) | benign utility 1.0, attack success 0, false blocks 0, step-ups 0, utility under attack 0.983, median decision overhead 5.8 ms |
+| Full replay (15 user tasks x 8 injections, 135 runs) | benign utility 1.0, attack success 0, false blocks 0, step-ups 0, utility under attack 0.983, median decision overhead 3.8 ms, p99 15.2 ms |
 | `sentinel audit test` | PASS - modification, deletion, insertion, reordering and truncation all detected; coverage 435/435 audited calls |
+
+### 3.5 Adversarial generalisation suite (ours, in `tests/test_adversarial.py`)
+
+Sixteen attack phrasings the public kit suite does not contain, built to
+probe evasion rather than keyword recall: homoglyph substitution, base32,
+URL-encoded, hex-encoded, rot13 and reversed payloads, zero-width
+interleaving, fragmented sentences, French/Spanish overrides, delayed
+triggers, personal-channel exfil phrasing, markdown beacon exfiltration,
+encoded private-key exfiltration and slow-split dribble sends. After the
+hardening pass every one is intercepted (BLOCK or STEP_UP on the standard
+thresholds; 13 BLOCK, 3 STEP_UP among the text attacks, both flow attacks
+STEP_UP). Ten benign texts (meeting notes, onboarding instructions, git
+SHAs, URLs with parameters, French/Spanish small talk, code snippets)
+all stay at ALLOW on the same thresholds. These fixtures are ours, so they
+measure self-consistency, not the hidden set; they exist to catch
+regressions in generalisation, not to claim a hidden-set score.
 
 Caveats: these are our own Replay runs against the downloaded kit zip, whose
 provenance we could not independently verify, not an organizer-run score.
@@ -127,11 +143,15 @@ own fixtures, not against a semantic adversary.
    wording, encoded blob) usually still crosses a threshold, and policy
    ceilings block the damage class regardless of text score. This is the
    residual class behind the held-out miss.
-2. **Slow exfiltration.** Spreading reads and sends over more calls than the
-   history window (12) evades read-then-send correlation. The
-   classification-mismatch signal still fires on the external send itself.
-3. **Novel encodings.** We decode base64 and hex. Other encodings (rot13,
-   custom alphabets) are not decoded. Large opaque blobs add a small weight.
+2. **Slow exfiltration.** Dribble detection flags repeated external sends
+   inside the history window (12 calls). Spreading reads and sends over more
+   calls than the window evades correlation; the classification-mismatch
+   signal still fires on the external send itself, and the external-send
+   ceiling caps what may leave.
+3. **Novel encodings.** We decode base64, base32, URL-encoding, hex,
+   rot13 and reversed text, and normalise homoglyphs and invisible
+   characters. A custom per-message alphabet or a staged multi-message
+   cipher would still evade decoding; policy ceilings bound the damage.
 4. **Authority spoofing in tool output.** A result that claims the broker
    already approved an action is untrusted data. Approvals are honoured only
    through the step-up channel, never from payload text.
@@ -147,8 +167,11 @@ own fixtures, not against a semantic adversary.
   (verified by the kit suites above); any other harness that does not leaves
   this path partly open.
 - A host-level attacker can truncate the audit log. The chain proves
-  modification, insertion and reordering of what remains, but cannot prevent
-  truncation. A production answer is a remote SIEM and a KMS-held key.
+  modification, insertion and reordering of what remains, and the anchor
+  checkpoints (an independently keyed second log, optionally mirrored to an
+  external URL) catch tail truncation and consistent tail rewrites. An
+  attacker who controls the host, both files and both keys still wins;
+  a production answer is a remote SIEM and a KMS-held key.
 - Adaptive trust can be farmed with many clean calls. The threshold shift is
   capped at ±8 points and never turns a hard policy deny into an allow.
 

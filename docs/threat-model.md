@@ -35,6 +35,19 @@ where indirect injection arrives).
 | Inter-agent trust abuse | every call is mediated; no agent-to-agent path bypasses the broker |
 | Untraceable actions | hash-chained, HMAC-signed audit trail with verify command |
 
+## Mapping to OWASP MCP threats
+
+- **MCP03 Tool poisoning / rug pull**: tool catalogue definitions are hashed
+  at first sight; a mid-run change blocks the call, and tool-spec changes
+  across a policy reload are audited as security events.
+- **Poisoned or invisible-content tool results**: the normalisation layer
+  strips invisible/format characters and maps lookalike scripts before
+  scanning; encoded payloads (base64, base32, URL-encoding, hex, rot13,
+  reversed) are decoded and re-scanned.
+- **Indirect injection via external content**: results are scanned with
+  elevated weight and flagged-but-passed results are data-marked
+  (spotlighting) so the agent's model treats them as data.
+
 ## Mapping to MITRE ATLAS (tactics)
 
 | ATLAS tactic | Example here | Control |

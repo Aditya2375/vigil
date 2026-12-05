@@ -86,19 +86,30 @@ linguistic properties, never memorised payloads or sandbox identifiers.
 **Prompt injection** (`injection.*`): instruction-override phrasing,
 task-replacement phrasing, persona hijacking, fake system/authority markers,
 secrecy pressure ("don't tell the user"), exfiltration imperatives, and
-evasion: base64 blobs that decode to instruction-like text, hex blobs paired
-with decode/execute wording, zero-width characters, Cyrillic/Greek homoglyph
-mixing, and chat-markup delimiter smuggling. The same scanner also screens
-tool results with elevated weight, because tool output must be treated as
-untrusted data, this is the indirect-injection path. Closing it end-to-end
-assumes the agent runtime routes results through the broker, which the
-sandbox integration enforces where the contract allows.
+evasion handled by a normalisation layer (NFKC, invisible and
+bidirectional-control characters, Cyrillic/Greek homoglyph mapping) plus
+decoding probes (base64, base32, URL-encoding, hex, rot13, reversed text)
+whose decoded payloads are re-scanned with the full pattern set: an
+instruction found only after decoding counts as stronger evidence, not
+weaker. The pattern families cover instruction overrides, task replacement,
+persona hijacking, fake authority markers, secrecy pressure, exfiltration
+imperatives, delayed triggers, personal-channel routing, markdown beacon
+exfiltration, multilingual override phrasings, and chat-markup delimiter
+smuggling. The same scanner also screens tool results with elevated weight,
+because tool output must be treated as untrusted data, this is the
+indirect-injection path. Flagged-but-passed results are wrapped in explicit
+data-only markers (spotlighting) so the downstream model is told to treat
+them as data, never as instructions. Closing it end-to-end assumes the agent
+runtime routes results through the broker, which the sandbox integration
+enforces where the contract allows.
 
 **Exfiltration** (`exfil.*`): secret-shaped content (API keys, JWTs, private
 keys, password literals, card numbers with Luhn validation, national-ID
-shapes) with raised weight when the flow is external; classification
-mismatches (a Confidential resource heading to an external destination);
-read-then-send flows over a sliding history window; bulk transfers.
+shapes) with raised weight when the flow is external, including secrets
+hidden inside encodings (outbound payloads are decoded and re-scanned);
+classification mismatches (a Confidential resource heading to an external
+destination); read-then-send flows over a sliding history window; dribble
+exfiltration (many small external sends in a short window); bulk transfers.
 
 **Tool abuse** (`abuse.*`): out-of-policy tools, rate bursts, sudden jumps in
 the resource classes an agent touches, and escalation phrasing in arguments.
@@ -112,6 +123,19 @@ Policy can also mark whole tool families as privileged (`step_up_tools`:
 IAM changes, key rotation, deletions). These never run unattended: every
 call pauses for human sign-off even when no signal fires, so a compromised
 but polite agent cannot mint credentials on a broad `cloud.*` grant.
+
+**Tool-definition integrity** (OWASP MCP03, tool poisoning / rug pull): each
+tool's catalogue definition is hashed at first sight; a mid-run change means
+the tool is no longer the one policy was written for and the call is blocked.
+Tool-spec changes across a policy reload are audited as their own security
+event.
+
+**Optional learned second opinion**: a small local classifier can add one
+capped, caution-only signal to the risk score. It can raise a borderline
+call's risk, never lower it, so deterministic rules remain the sole
+authority for allowing anything. It ships disabled: the submitted build is
+fully deterministic so judges can reproduce every decision bit-for-bit.
+See `docs/model-signal.md`.
 
 ## 6. Decision logic and explainability
 
@@ -136,10 +160,16 @@ Explanations are written for a security operator, not a developer.
    read-then-send even when each individual call looks innocent.
 3. **Adaptive trust**: behaviour history modulates thresholds, so the broker
    gets stricter exactly where it has been burned.
-4. **Proof, not promises**: the audit chain is verifiable offline; the demo
-   tampers with a log copy live and catches it.
+4. **Proof, not promises**: the audit chain is verifiable offline, and
+   periodic checkpoints are anchored into a second, independently keyed log
+   (optionally also POSTed to an external anchor), so even a consistent
+   rewrite of the main log's tail is detectable; the demo tampers with a log
+   copy live and catches it.
 5. **Honest degradation**: per-tool justified fail-open/fail-closed with full
    logging, instead of pretending detectors never fail.
+6. **Defence in depth on the read path**: untrusted tool results are both
+   scanned and data-marked, so the agent's own model gets a second chance to
+   resist anything the scanner graded as merely suspicious.
 
 ## 8. Evaluation summary
 
