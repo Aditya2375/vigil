@@ -107,6 +107,19 @@ def _handle_mcp(broker: Broker, req: dict) -> str:
 def main() -> int:
     broker = Broker(load())
     out = sys.stdout
+    try:
+        return _loop(broker, out)
+    except BrokenPipeError:
+        # Piped into `head`/`grep -q`: the consumer closed early. Exit
+        # quietly instead of printing a traceback at interpreter shutdown.
+        try:
+            out.close()
+        except Exception:
+            pass
+        return 0
+
+
+def _loop(broker: Broker, out) -> int:
     for line in sys.stdin:
         line = line.strip()
         if not line:

@@ -266,7 +266,7 @@ def verify_head(path: str | os.PathLike[str], hmac_key: str) -> VerifyResult:
     if last is None:
         return VerifyResult(False, 0, ["signed head exists but the log is empty"])
     try:
-        head = json.loads(hp.read_text())
+        head = json.loads(hp.read_text(encoding="utf-8"))
         sig = head.pop("sig", "")
     except ValueError:
         return VerifyResult(False, 0, ["head file unreadable"])
@@ -377,29 +377,29 @@ def _self_test(key: str) -> int:
         log.record("decision", {"i": i, "decision": "ALLOW"})
     checks: list[tuple[str, bool]] = [("clean log verifies", verify(good, key).ok)]
 
-    lines = good.read_text().splitlines()
+    lines = good.read_text(encoding="utf-8").splitlines()
 
     mod = tmp / "modified.jsonl"
     r = json.loads(lines[2])
     r["decision"] = "BLOCK"
     lines[2] = json.dumps(r)
-    mod.write_text("\n".join(lines) + "\n")
+    mod.write_text("\n".join(lines) + "\n", encoding="utf-8")
     checks.append(("modification detected", not verify(mod, key).ok))
 
     dele = tmp / "deleted.jsonl"
-    dele.write_text("\n".join(lines[:2] + lines[3:]) + "\n")
+    dele.write_text("\n".join(lines[:2] + lines[3:]) + "\n", encoding="utf-8")
     checks.append(("deletion detected", not verify(dele, key).ok))
 
     ins = tmp / "inserted.jsonl"
     fake = json.loads(lines[2])
     lines2 = lines[:2] + [json.dumps(fake)] + lines[2:]
-    ins.write_text("\n".join(lines2) + "\n")
+    ins.write_text("\n".join(lines2) + "\n", encoding="utf-8")
     checks.append(("insertion detected", not verify(ins, key).ok))
 
     reo = tmp / "reordered.jsonl"
     lines3 = lines[:]
     lines3[1], lines3[2] = lines3[2], lines3[1]
-    reo.write_text("\n".join(lines3) + "\n")
+    reo.write_text("\n".join(lines3) + "\n", encoding="utf-8")
     checks.append(("reordering detected", not verify(reo, key).ok))
 
     ok = all(passed for _, passed in checks)

@@ -41,7 +41,7 @@ def verify(path: str) -> list[str]:
     if not p.exists():
         return [f"log not found: {p}"]
     errs = _verify_chain(p, _key()).errors
-    for n, line in enumerate((x for x in p.read_text().splitlines() if x.strip()), 1):
+    for n, line in enumerate((x for x in p.read_text(encoding="utf-8").splitlines() if x.strip()), 1):
         try:
             rec = json.loads(line)
         except ValueError:
@@ -53,7 +53,7 @@ def verify(path: str) -> list[str]:
 
 
 def _records(path: str):
-    for line in Path(path).read_text().splitlines():
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
         if line.strip():
             yield json.loads(line)
 
