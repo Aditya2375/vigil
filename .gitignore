@@ -6,3 +6,4 @@ audit/
 !tests/**/*.jsonl
 .pytest_cache/
 video/*.mp4
+dist/
