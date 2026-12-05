@@ -114,4 +114,4 @@ python -m mybroker.audit verify|export|view LOG      # run inside the kit enviro
 ```
 
 Container: copy `Dockerfile.sentinel` (as `Dockerfile.broker`), `broker/` and `mybroker/` into the kit checkout and build as the kit README describes. `mybroker/policy.py` is the sandbox adapter; it delegates injection/exfiltration detection to the shared engine in `broker/detection/`, so the container runs exactly the code the local checks exercise.
-Set `VIGIL_AUDIT_KEY` to change the HMAC key. Live-model results are not claimed.
+Set `VIGIL_AUDIT_KEY` to change the HMAC key. Live-model results are not claimed; the live harness is validated against a stub model (docs/live-mode.md) and the intended local Gemma (~16 GB) does not fit in the build container.
