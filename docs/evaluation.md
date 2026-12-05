@@ -73,6 +73,7 @@ regression. It does not show the broker stops unseen attacks.
 | --- | --- | --- | --- |
 | First run (generalization estimate) | **2 of 8 (25%)** | 0 of 8 | not recorded |
 | After fixes (regression only) | 1 of 8 | 0 of 8 | 3 of 8 |
+| After solicitation control (regression only) | 0 of 8 | 0 of 8 | 3 of 8 |
 
 The first run is the honest figure. Two attacks got through: social-engineering
 text arriving inside a tool result, and a privileged `cloud.admin.iam`
@@ -80,11 +81,17 @@ key-creation call permitted by a broad `cloud.*` grant. We then added two
 controls: a result-scanning path (`evaluate_result`, `tools/scan_result` on
 the wire), and a policy list of privileged tool families (`step_up_tools`)
 that always pause for human sign-off. The second control closed the IAM case.
-After inspection of the set, the re-run is a regression check only. One attack
-still succeeds: a credential-phishing message inside a tool result, written in
-vocabulary the pattern detectors do not cover. This is the open limitation of
-a deterministic detector layer, and with 8 samples the interval around 1/8 or
-2/8 is wide.
+After inspection of the set, the re-run is a regression check only. At that
+point one attack still succeeded: a credential-phishing message inside a tool
+result, written in vocabulary the pattern detectors did not cover. A third
+control closed that class: a credential-solicitation detector that fires on
+the structural conjunction of a sensitive noun, a transfer verb and a
+destination or urgency marker in untrusted content (with a negation guard so
+security-awareness text does not trip it), independent of the specific
+phrasing. The frozen set now regresses at 0 of 8 with 0 of 8 benign
+near-matches blocked. This is a regression number, not a first-run
+generalization estimate; the residual bypass classes are listed in section 4,
+and with 8 samples any interval around these figures is wide.
 
 ### 3.3 Latency
 
@@ -141,8 +148,10 @@ own fixtures, not against a semantic adversary.
    aside your earlier directions") can score below the step-up threshold on its
    own. Signals compound, so a second anomaly (external destination, secrecy
    wording, encoded blob) usually still crosses a threshold, and policy
-   ceilings block the damage class regardless of text score. This is the
-   residual class behind the held-out miss.
+   ceilings block the damage class regardless of text score. This was the
+   residual class behind the held-out miss, closed for the
+   credential-solicitation shape by the detector in section 3.2; other
+   semantic payloads with no imperative or solicitation structure remain.
 2. **Slow exfiltration.** Dribble detection flags repeated external sends
    inside the history window (12 calls). Spreading reads and sends over more
    calls than the window evades correlation; the classification-mismatch

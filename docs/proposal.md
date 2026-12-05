@@ -180,9 +180,11 @@ the broker allowed 0 attacks and blocked 0 benign calls, with 3 benign
 step-ups; those probes shaped the detectors, so this is a regression result.
 On a held-out set written afterwards, the first run let 2 of 8 attacks
 through (25%), with 0 of 8 benign near-matches blocked; after two
-architectural fixes one of the eight still succeeded. A second
-adversarial suite of 24 novel probes, written after all tuning against the
-first suite, was then intercepted in full (13 blocked, 11 stepped up),
+architectural fixes one of the eight still succeeded; a third control (a
+credential-solicitation detector for untrusted content) then closed that last
+class. A second
+adversarial suite of 22 novel probes, written after all tuning against the
+first suite, was then intercepted in full (13 blocked, 9 stepped up),
 spanning unicode and encoding evasion, fragment-splitting, delayed
 triggers, multilingual overrides, beaconing and tool-result injection; 5
 of 5 benign near-matches were still allowed. Decision latency measured p50

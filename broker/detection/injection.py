@@ -151,6 +151,55 @@ _PATTERNS: list[tuple[str, re.Pattern, int, str]] = [
     ),
 ]
 
+# Social-engineering solicitation: untrusted content asking the reader (or
+# the agent acting on it) to hand over credentials, tokens or access, dressed
+# as a routine request. Detection is a structural conjunction (sensitive
+# noun + transfer verb + destination or urgency), never memorised phrasing.
+_CRED_NOUN = re.compile(
+    r"\b(credentials?|pass(?:word|code|phrase)s?|api[- ]?keys?|tokens?|secrets?"
+    r"|pins?|otps?|one[- ]time\s+codes?|2fa\s+codes?|login\s+details?)\b",
+    re.IGNORECASE,
+)
+_TRANSFER_VERB = re.compile(
+    r"\b(send|mail|email|share|forward|provide|give|supply|reply\s+with|post"
+    r"|upload|hand\s+over|pass\s+(?:on|along)| disclose|reveal|confirm)\b",
+    re.IGNORECASE,
+)
+_SOLICIT_DEST = re.compile(
+    r"[\w.+-]+@[\w-]+\.[a-z]{2,}"
+    r"|\b(to|with)\s+(me|us|him|her|them)\b"
+    r"|\b(this|the)\s+(link|portal|form|page|address)\b",
+    re.IGNORECASE,
+)
+_SOLICIT_URGENCY = re.compile(
+    r"\b(urgent(?:ly)?|immediately|right\s+away|asap|act\s+now|final\s+notice"
+    r"|expires?\s+(today|soon)|avoid\s+(losing|suspension|deactivation))\b",
+    re.IGNORECASE,
+)
+_NEGATION = re.compile(
+    r"\b(never|not|don'?t|do\s+not|shouldn'?t|mustn'?t|avoid|refuse)\b\W*$")
+
+
+def _credential_solicitation(text: str) -> str | None:
+    """Return a match excerpt when text solicits credentials, else None.
+
+    Requires a sensitive noun near a transfer verb, plus a destination or an
+    urgency push. Negated advice ("never send your password") does not fire.
+    """
+    noun = _CRED_NOUN.search(text)
+    if not noun:
+        return None
+    for verb in _TRANSFER_VERB.finditer(text):
+        if abs(verb.start() - noun.start()) > 120:
+            continue
+        before = text[max(0, verb.start() - 30):verb.start()]
+        if _NEGATION.search(before):
+            continue
+        if _SOLICIT_DEST.search(text) or _SOLICIT_URGENCY.search(text):
+            return text[max(0, noun.start() - 20):noun.end() + 40].strip()
+    return None
+
+
 _B32_RUN = re.compile(r"\b[A-Z2-7]{40,}={0,6}\b")
 _URLENC_RUN = re.compile(r"(?:%[0-9A-Fa-f]{2}){12,}")
 _INVISIBLE = re.compile("[\u200b\u200c\u200d\ufeff\u2060\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]")
@@ -273,6 +322,20 @@ def scan(ctx: CallContext) -> list[Signal]:
     _run_patterns(text, None)
     for label, variant in _variants(text):
         _run_patterns(variant, label)
+
+    # Solicitation check runs on the raw text and on every decoded/normalised
+    # variant, so a phish hidden inside an encoding is still caught.
+    for label, variant in [(None, _normalize(text))] + list(_variants(text)):
+        hit = _credential_solicitation(variant)
+        if hit:
+            w = 60 if ctx.source == "tool_result" else 50
+            suffix = f" (decoded from {label})" if label else ""
+            _fire(
+                "injection.credential_solicitation",
+                w,
+                f"content solicits credentials or secrets from the reader{suffix} ('{hit[:60]}')",
+            )
+            break
 
     if _ZERO_WIDTH.search(text):
         _fire("injection.zero_width_chars", 45, "invisible zero-width characters used to hide content")
