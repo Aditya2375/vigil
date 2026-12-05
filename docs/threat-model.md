@@ -1,7 +1,7 @@
 # Threat model: Vigil and the Acme Global agents
 
 Scope: five autonomous agents (Finance, HR, Cloud Operations, Security
-Investigator, Customer Support) calling 26 MCP tools against a classified
+Investigator, Customer Support) calling 32 MCP tools against a classified
 resource catalogue (Public, Internal, Confidential, Restricted). The broker is
 the only path between agents and tools.
 
