@@ -11,16 +11,20 @@ container image). Design rules:
 
   * caution-only - the model can only RAISE the risk score, never lower it.
     Deterministic signals remain the sole authority for allowing a call.
-  * capped - its weight contribution is capped (default 40), so it can push a
-    borderline call from MONITOR to STEP_UP or STEP_UP to BLOCK, never
-    outrank a hard policy deny or invent a block from nothing.
+  * capped - its weight contribution is capped (default 40). Callers also
+    bound it by the deterministic score so it can never reach BLOCK from the
+    gray zone: a learned model can only ask for more verification (STEP_UP);
+    blocking a call always requires the deterministic engine alone.
   * off by default - without VIGIL_MODEL_PATH the pipeline is exactly the
     deterministic one; there is no behaviour change and no dependency.
   * explained - when it fires, the signal names the model, its version and
     its score, so the explanation stays auditable.
 
-No model ships with the repository. Training or selecting one is a deliberate
-team decision (see docs/model-signal.md).
+A tiny reference model ships under models/caution-ngram (trained by
+scripts/train_model.py on the tuning suite only, VIGIL_MODEL_PATH to enable).
+Swap in a stronger provider (e.g. a distilled ONNX classifier) by pointing
+VIGIL_MODEL_PATH at any directory with model.json + provider.py; see
+docs/model-signal.md.
 """
 
 from __future__ import annotations
@@ -73,7 +77,14 @@ def load_provider() -> ModelProvider | None:
     return _provider
 
 
-def scan(ctx: CallContext) -> list[Signal]:
+def scan(ctx: CallContext, max_weight: int | None = None) -> list[Signal]:
+    """Emit the model's caution-only signal.
+
+    max_weight bounds the contribution for this call. Callers that know the
+    deterministic risk pass a bound derived from it so the model can never
+    reach BLOCK from the gray zone: it may escalate a borderline call into
+    STEP_UP, but blocking always requires the deterministic engine alone.
+    """
     provider = load_provider()
     if provider is None or not ctx.text:
         return []
@@ -83,6 +94,8 @@ def scan(ctx: CallContext) -> list[Signal]:
         return []
     p = max(0.0, min(1.0, float(p)))
     weight = round(p * WEIGHT_CAP)
+    if max_weight is not None:
+        weight = min(weight, max(0, max_weight))
     if weight < 10:
         return []
     return [Signal(

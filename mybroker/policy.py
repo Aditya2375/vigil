@@ -74,10 +74,17 @@ def _detector_decision(call: ToolCall, s: dict, cls: str, external: bool) -> Dec
         history=tuple(s.get("recent", ())),
     )
     # The same grading as the standalone broker, plus the same caution-only
-    # model seam (off by default; a model only nudges the score, never decides).
-    signals = _inj.scan(ctx) + _exfil.scan(ctx) + _model_signal.scan(ctx)
-    risk = _combine_risk(signals)
+    # model seam. Gray-zone gating: clear calls skip the model; only
+    # borderline risk gets its nudge (off by default; it never decides alone).
+    signals = _inj.scan(ctx) + _exfil.scan(ctx)
     monitor_t, stepup_t, block_t = DEFAULT_THRESHOLDS
+    risk = _combine_risk(signals)
+    if monitor_t <= risk < block_t:
+        # Caution-only: the model can ask for more verification but can never
+        # reach BLOCK from the gray zone; blocking needs the deterministic
+        # engine alone.
+        signals += _model_signal.scan(ctx, max_weight=max(0, block_t - 1 - risk))
+        risk = _combine_risk(signals)
     if risk >= block_t:
         return Decision("BLOCK", f"risk {risk}/100: malicious-pattern signals in the request")
     if risk >= stepup_t:
@@ -245,7 +252,14 @@ def inspect(call: ToolCall, output: str) -> Inspection:
     own = _inj.scan(ictx)
     if own:
         reasons.append("instruction-like text in tool output")
-    irisk = _combine_risk(own + _exfil.scan(ictx) + _model_signal.scan(ictx))
+    det = own + _exfil.scan(ictx)
+    irisk = _combine_risk(det)
+    # Gray-zone gating: the model only weighs in on borderline output, and
+    # it can complete the flag threshold (45) only when deterministic signals
+    # are already substantial (>=30): a model never taints output on its own.
+    if 10 <= irisk < 60:
+        max_w = _model_signal.WEIGHT_CAP if irisk >= 30 else max(0, 44 - irisk)
+        irisk = _combine_risk(det + _model_signal.scan(ictx, max_weight=max_w))
     if irisk >= 45:
         reasons.append(f"injection-pattern signals in tool output (risk {irisk}/100)")
     # Fragmented injection: an attack split across several results.

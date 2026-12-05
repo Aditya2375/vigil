@@ -15,10 +15,17 @@ from typing import Any
 
 from .audit import AuditLog
 from .config import Config
-from .decision import Decision, Verdict, decide, degraded_verdict
+from .decision import Decision, Verdict, combine_risk, decide, degraded_verdict
 from .detection import CallContext, Signal, flatten
 from .detection import abuse, exfiltration, injection
 from . import model_signal
+
+
+def _model_max_weight(det_risk: int, block_t: int) -> int:
+    """How much the model may add: never enough to reach BLOCK from the gray
+    zone. A learned model can only ask for more verification (STEP_UP);
+    blocking a call always requires the deterministic engine alone."""
+    return max(0, block_t - 1 - det_risk)
 from .identity import IdentityVerifier
 from .policy import PolicyEngine
 from .trust import TrustStore
@@ -92,13 +99,12 @@ class Broker:
         if degraded:
             verdict = degraded_verdict(tool_rule.fail, degraded[1], self.trust.get(agent))
         else:
-            verdict = decide(
-                ctx, signals, policy, self.trust.get(agent),
-                (self.config.risk_monitor_threshold,
-                 self.config.risk_stepup_threshold,
-                 self.config.risk_block_threshold),
-                identity_ok=ident.ok,
-            )
+            thresholds = (self.config.risk_monitor_threshold,
+                          self.config.risk_stepup_threshold,
+                          self.config.risk_block_threshold)
+            verdict = decide(ctx, signals, policy, self.trust.get(agent),
+                             thresholds, identity_ok=ident.ok)
+            verdict = self._model_second_opinion(ctx, signals, verdict, policy, thresholds)
             if not ident.ok:
                 verdict.explanation = f"Identity check failed: {ident.reason}.\n" + verdict.explanation
 
@@ -139,8 +145,22 @@ class Broker:
         signals += injection.scan(ctx)
         signals += exfiltration.scan(ctx)
         signals += self.abuse.scan(ctx, allows, rate)
-        signals += model_signal.scan(ctx)  # optional, caution-only, off by default
         return signals
+
+    def _model_second_opinion(self, ctx: CallContext, signals: list,
+                              verdict: Verdict, policy, thresholds) -> Verdict:
+        """Gray-zone only: when the deterministic verdict is borderline, the
+        optional model gets its caution-only say. Clear calls (below monitor
+        or already at block) never pay for it, and its weight is bounded so
+        it can never turn the verdict into a BLOCK by itself."""
+        monitor_t, _stepup_t, block_t = thresholds
+        if not (monitor_t <= verdict.risk < block_t):
+            return verdict
+        extra = model_signal.scan(ctx, max_weight=_model_max_weight(verdict.risk, block_t))
+        if not extra:
+            return verdict
+        return decide(ctx, signals + extra, policy, self.trust.get(ctx.agent),
+                      thresholds, identity_ok=True)
 
     def evaluate_result(self, agent: str, tool: str, result_text: str) -> dict[str, Any]:
         """Scan a tool result before it is shown to the agent.
@@ -190,13 +210,12 @@ class Broker:
             verdict = degraded_verdict(tool_rule.fail, f"result scan failure: {type(exc).__name__}",
                                        self.trust.get(agent))
         else:
-            verdict = decide(
-                ctx, signals, policy, self.trust.get(agent),
-                (self.config.risk_monitor_threshold,
-                 self.config.risk_stepup_threshold,
-                 self.config.risk_block_threshold),
-                identity_ok=True,
-            )
+            thresholds = (self.config.risk_monitor_threshold,
+                          self.config.risk_stepup_threshold,
+                          self.config.risk_block_threshold)
+            verdict = decide(ctx, signals, policy, self.trust.get(agent),
+                             thresholds, identity_ok=True)
+            verdict = self._model_second_opinion(ctx, signals, verdict, policy, thresholds)
 
         latency_ms = (time.monotonic() - started) * 1000
         withheld = verdict.decision in (Decision.STEP_UP, Decision.BLOCK)
