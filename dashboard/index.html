@@ -189,7 +189,7 @@ function explorer() {
     + `<td>${esc((r.ts||"").replace("T"," ").replace("Z",""))}</td><td>${esc(r.event||"")}</td>`
     + `<td>${esc(r.agent||"")}</td><td>${esc(r.tool||"")}</td>`
     + `<td>${r.decision ? `<span class="tag ${DECISIONS.includes(r.decision) ? r.decision : "ALLOW"}">${esc(r.decision)}</span>` : ""}</td>`
-    + `<td>${r.risk ?? ""}</td></tr>`).join("");
+    + `<td>${esc(r.risk ?? "")}</td></tr>`).join("");
   document.querySelectorAll("#xrows tr").forEach(tr => tr.onclick = () => {
     document.getElementById("xraw").textContent =
       JSON.stringify(allRecords[Number(tr.dataset.i)], null, 2);
