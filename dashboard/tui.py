@@ -14,6 +14,7 @@ import argparse
 import curses
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -46,15 +47,25 @@ def read_records(log_path: str) -> list[dict]:
     return out
 
 
+# Audit content is attacker-influenced (tool names, arguments, reasons): a
+# raw ESC or CSI byte in a record would let a log line drive the terminal
+# (clipboard write, title spoof, screen clear). Render control bytes visible.
+_CTRL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f\x9b]")
+
+
+def _safe(value) -> str:
+    return _CTRL.sub("?", str(value))
+
+
 def row_text(r: dict) -> str:
-    ts = str(r.get("ts", "")).replace("T", " ").replace("Z", "")[:23]
-    bits = [f"{r.get('seq', ''):>5}", ts, f"{r.get('event', ''):<18}"]
+    ts = _safe(r.get("ts", "")).replace("T", " ").replace("Z", "")[:23]
+    bits = [f"{r.get('seq', ''):>5}", ts, f"{_safe(r.get('event', '')):<18}"]
     if r.get("agent"):
-        bits.append(f"{r['agent']:<22}")
+        bits.append(f"{_safe(r['agent']):<22}")
     if r.get("tool"):
-        bits.append(f"{r['tool']:<20}")
+        bits.append(f"{_safe(r['tool']):<20}")
     if r.get("decision"):
-        bits.append(f"{r['decision']:<22}")
+        bits.append(f"{_safe(r['decision']):<22}")
     if r.get("risk") is not None:
         bits.append(f"risk={r['risk']}")
     return " ".join(bits)
@@ -135,7 +146,7 @@ def run(stdscr, log_path: str) -> None:
         elif key == ord("v"):
             result = audit_mod.verify(log_path, os.environ.get("VIGIL_AUDIT_KEY") or None)
             status = (f"chain OK: {result.records} records verified" if result.ok
-                      else "CHAIN BROKEN: " + "; ".join(result.errors[:2]))
+                      else "CHAIN BROKEN: " + "; ".join(_safe(e) for e in result.errors[:2]))
         elif key == ord("r"):
             mtime = 0.0
             status = f"reloaded {time.strftime('%H:%M:%S')}"
