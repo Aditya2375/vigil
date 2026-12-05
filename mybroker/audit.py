@@ -81,7 +81,16 @@ def main(argv=None) -> int:
             print("  -", e)
         print("AUDIT: FAIL" if errs else "AUDIT: PASS")
         return 1 if errs else 0
-    {"export": export, "view": view}[a[0]](a[1])
+    try:
+        {"export": export, "view": view}[a[0]](a[1])
+    except BrokenPipeError:
+        # Piped into `head`/`grep -q`: the consumer closed early. Exit
+        # quietly like every well-behaved CLI instead of printing a traceback.
+        try:
+            sys.stdout.close()
+        except Exception:
+            pass
+        return 0
     return 0
 
 
