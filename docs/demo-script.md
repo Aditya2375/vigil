@@ -1,7 +1,8 @@
 # Demo video script (target 6 minutes)
 
-Format: terminal screen recording with voiceover. Segments marked with
-target timestamps. Keep typing natural; cut dead time, never cut a decision.
+Format: terminal screen recording with burned-in captions, no voiceover.
+Segments marked with target timestamps. Keep typing natural; cut dead time,
+never cut a decision.
 
 ## 0:00-0:35 Team intro
 Camera or title card. "Hi, we're team Yukti. I'm Aditya, and this is
@@ -48,7 +49,9 @@ Walk one call per outcome, showing each explanation:
 "vigil-audit verify passes on the real log. Now I edit one recorded decision,
 changing a BLOCK to an ALLOW, and re-run verification. The chain hash
 mismatch pinpoints the exact line. Deletion, insertion, and reordering are
-caught the same way; `vigil-audit test` proves all four."
+caught the same way; `vigil-audit test` proves all four. Anchor checkpoints
+in a second, independently keyed log catch even a consistent rewrite of the
+main log's tail (`vigil-audit verify LOG --anchor ANCHOR`)."
 
 ## 5:40-6:20 Runtime policy + close
 Edit `policies/policy.yaml` live (deny a tool), make the same call, show the
@@ -57,5 +60,5 @@ we're Yukti."
 
 ## Recording notes
 - Terminal font large (18-20 pt), dark theme, 1080p.
-- Voiceover recorded after the screen capture, per segment, then aligned.
+- Captions added in post, per segment, then aligned.
 - No background music under the explanations.
