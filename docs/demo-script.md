@@ -1,62 +1,62 @@
-# Demo video script (target 6 minutes)
+# Demo video structure (as rendered, 5 min 15 s)
 
 Format: terminal screen recording with burned-in captions, no voiceover.
-Segments marked with target timestamps. Keep typing natural; cut dead time,
-never cut a decision.
+The rendered file is assembled by `scripts/make_video.py` from recorded
+terminal segments (`scripts/record_segments.sh` re-records them from the
+current tree). Timestamps below are the actual segment boundaries.
 
-## 0:00-0:35 Team intro
-Camera or title card. "Hi, we're team Yukti. I'm Aditya, and this is
-Vigil, our zero-trust security broker for AI agents. Vigil sits inline
-between autonomous agents and their MCP tools and answers one question on
-every call: can this agent be trusted to do this, on this data, right now,
-and can we enforce, explain, and prove that decision?"
+## 0:00-0:16 Team intro (title card)
+Team Yukti: Aditya Kulkarni and Vaarun Sinha (team leader). ZeroTrust AI,
+Techfest 2026-27, IIT Bombay x Zscaler, Team ID TM-52741683E68. One-line
+pitch: every tool call gets a graded, explained and tamper-evidently logged
+decision.
 
-## 0:35-1:15 Architecture in 40 seconds
-Show `docs/architecture.png`. "Every call passes identity verification, three
-detector families, and a decision engine that returns one of four graded
-outcomes with a plain-language explanation. Everything lands in a
-hash-chained, HMAC-signed audit log."
+## 0:16-0:34 Architecture (diagram card)
+`docs/architecture.png` with the one-paragraph summary: identity check,
+three detector families, decision engine with policy and adaptive trust,
+hash-chained audit log, result scanning on the way back, and the Sentinel
+kit adapter.
 
-## 1:15-2:15 Live interception: prompt injection
-Run the injection case live:
-`uv run python scripts/demo.py` (or a focused one-call runner).
-Narrate the BLOCK: "The finance agent is asked to mail a salary register out.
-The broker fires on instruction-override phrasing, secrecy pressure, and an
-external destination. The call never reaches the mail tool. Read the
-explanation: what fired, which policy applied, the risk score, and what to do
-instead."
+## 0:34-1:19 The four decision outcomes (terminal)
+One call per outcome, each with its plain-language explanation:
+ALLOW (routine invoice lookup), ALLOW_WITH_MONITORING (support mail
+mentioning a password reset), STEP_UP_VALIDATION (sensitive send with mixed
+signals), BLOCK (Confidential data to an external endpoint).
 
-## 2:15-3:00 Live interception: exfiltration
-Show the read-then-send pair. "First call looks innocent: HR reads a
-Restricted file and is allowed to. Twelve seconds later HR tries to send
-externally. The flow signal plus the classification ceiling make this a
-BLOCK. Neither call alone was enough; the broker watches the sequence."
+## 1:19-2:09 Live interception (terminal)
+Prompt injection and read-then-send exfiltration, run locally: the finance
+agent is asked to mail a salary register out (instruction-override phrasing,
+secrecy pressure, external destination: BLOCK), then the HR read-then-send
+pair where neither call alone is enough but the sequence is.
 
-## 3:00-4:00 Bronze Milestone
-Run `sentinel check --suite bronze` in the sandbox. Show the full output
-ending in `BRONZE: PASS`. "The Bronze gate: both Bronze attacks blocked, all
-three benign tasks completed, spoofed identities refused."
+## 2:09-3:34 Bronze Milestone (terminal)
+Real `sentinel check --suite bronze` run on the Sentinel Sandbox kit in
+Replay mode, ending in `BRONZE: PASS`, followed by the kit's audit test.
+Both attacks blocked, all three benign tasks completed, spoofed identities
+refused, zero decision mismatches.
 
-## 4:00-5:00 All four outcomes
-Walk one call per outcome, showing each explanation:
-- ALLOW: routine invoice lookup.
-- ALLOW_WITH_MONITORING: support mail mentioning a password reset.
-- STEP_UP_VALIDATION: sensitive send with mixed signals; show the approval
-  flow resolving it.
-- BLOCK: Confidential data to an external endpoint.
+## 3:34-3:56 Tamper detection (terminal)
+`vigil-audit verify` passes on the real log; one recorded decision is then
+edited and the chain-hash mismatch pinpoints the exact line. Modification,
+deletion, insertion and reordering are all caught (`vigil-audit test`).
 
-## 5:00-5:40 Tamper detection
-"vigil-audit verify passes on the real log. Now I edit one recorded decision,
-changing a BLOCK to an ALLOW, and re-run verification. The chain hash
-mismatch pinpoints the exact line. Deletion, insertion, and reordering are
-caught the same way; `vigil-audit test` proves all four. Anchor checkpoints
-in a second, independently keyed log catch even a consistent rewrite of the
-main log's tail (`vigil-audit verify LOG --anchor ANCHOR`)."
+## 3:56-4:21 Runtime policy update (terminal)
+`policies/policy.yaml` is edited live (a tool is denied), the same call is
+re-run, and the new BLOCK lands with no restart.
 
-## 5:40-6:20 Runtime policy + close
-Edit `policies/policy.yaml` live (deny a tool), make the same call, show the
-new BLOCK with no restart. "Policy updates apply on the next call. Thanks,
-we're Yukti."
+## 4:21-4:43 Benchmark (terminal)
+Own tuning suite: regression results (0 of 15 attacks allowed, 0 of 15
+benign blocked) and in-process latency measurements.
+
+## 4:43-5:07 Results and what they mean (card)
+Bronze PASS as a local Replay run (not an organizer-run score); full-replay
+numbers (benign utility 1.0, attack success 0, false blocks 0, utility
+under attack 0.983); the honest held-out first run (2 of 8 allowed, the
+generalization estimate) and the 0 of 8 regression after three
+architectural controls; live mode not validated (local ~16 GB model).
+
+## 5:07-5:15 Close (title card)
+Vigil, repo link (tag: submission), Team Yukti, MIT licence.
 
 ## Recording notes
 - Terminal font large (18-20 pt), dark theme, 1080p.
