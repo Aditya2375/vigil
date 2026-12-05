@@ -95,7 +95,14 @@ MIT licensed. See LICENSE.
 
 ## Demo video
 
-A 90-second captioned walkthrough is attached to the [v0.1-demo release](https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo).
+The submission video runs 5 to 7 minutes per the problem statement: team
+intro, live interception of prompt injection and exfiltration, the Bronze
+run, all four decision outcomes with explanations, tamper detection and
+runtime policy adaptation (`docs/demo-script.md` is the shot list). It is
+assembled from real terminal recordings with the pipeline below and
+attached to the GitHub release. (The asset currently on the
+[v0.1-demo release](https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo)
+is an earlier 90-second cut, replaced by the full render at submission.)
 Regenerate it from the current tree (needs `ffmpeg`; replay mode, no model required):
 
 ```

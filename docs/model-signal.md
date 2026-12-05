@@ -22,8 +22,8 @@ classifier can catch phrasings the patterns miss.
    deterministic engine alone.
 3. **Gray-zone only.** Clear calls (deterministic risk below MONITOR or
    already at BLOCK) never invoke the model. Only borderline calls pay for
-   it, which keeps the overhead near zero (measured: p50 0.16 ms vs 0.17 ms
-   with the model enabled).
+   it, which keeps the overhead near zero (measured on this sandbox: p50
+   0.28 ms deterministic vs 0.30 ms with the bundled model enabled).
 4. **Explained.** When it fires, the explanation names the model, its version
    and its score. The audit trail records it like any other signal.
 5. **Fail-safe.** If the model is absent, slow or broken, the pipeline is
@@ -37,7 +37,7 @@ classifier can catch phrasings the patterns miss.
 ## The bundled reference model
 
 `models/caution-ngram/` holds a tiny log-linear classifier over hashed
-character n-grams (2,048 buckets, 3-5 grams, pure Python, ~0.02 ms per call,
+character n-grams (2,048 buckets, 3-5 grams, pure Python, ~0.2 ms per call,
 no dependencies). `scripts/train_model.py` trains it on the tuning suite in
 `scripts/bench.py` **only**: the adversarial suite and the frozen held-out
 set are never trained on. To teach invariance instead of memorised strings,

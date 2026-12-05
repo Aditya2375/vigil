@@ -62,7 +62,7 @@ sub-millisecond swap, one audit record per reload).
 
 ## 4. Broker architecture
 
-<img src="docs/architecture.png" style="width:100%;display:block;margin:6pt auto" alt="Vigil architecture">
+<img src="architecture.png" style="width:100%;display:block;margin:6pt auto" alt="Vigil architecture">
 
 - **Identity**: short-lived HMAC tokens incorporating a timestamp and nonce;
   expired, replayed, malformed or cross-agent tokens are refused before any

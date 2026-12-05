@@ -337,7 +337,11 @@ def verify_main(argv: Iterable[str] | None = None) -> int:
     ap.add_argument("path", nargs="?", default=os.environ.get("VIGIL_AUDIT_LOG", "audit/vigil-audit.jsonl"))
     ap.add_argument("--key", default=os.environ.get("VIGIL_HMAC_KEY", "vigil-dev-key"))
     ap.add_argument("--anchor", default=os.environ.get("VIGIL_AUDIT_ANCHOR", ""))
-    ap.add_argument("--anchor-every", type=int, default=int(os.environ.get("VIGIL_AUDIT_ANCHOR_EVERY", "10")))
+    try:
+        anchor_every_default = int(os.environ.get("VIGIL_AUDIT_ANCHOR_EVERY", "10"))
+    except ValueError:
+        anchor_every_default = 10
+    ap.add_argument("--anchor-every", type=int, default=anchor_every_default)
     args = ap.parse_args(list(argv) if argv is not None else None)
 
     if args.command == "test":
