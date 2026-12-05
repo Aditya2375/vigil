@@ -7,7 +7,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from broker.audit import AuditLog, verify
 from broker.config import Config
 from broker.core import Broker
-from broker.identity import IdentityVerifier
 from broker.policy import parse_policy
 
 POLICY = os.path.join(os.path.dirname(__file__), "..", "policies", "policy.yaml")

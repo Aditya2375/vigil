@@ -16,7 +16,7 @@ from typing import Any
 
 from .audit import AuditLog
 from .config import Config
-from .decision import Decision, Verdict, combine_risk, decide, degraded_verdict, effective_thresholds
+from .decision import Decision, Verdict, decide, degraded_verdict, effective_thresholds
 from .detection import CallContext, Signal, flatten
 from .detection import abuse, exfiltration, injection
 from . import model_signal
@@ -287,7 +287,13 @@ class Broker:
     # -- runtime policy adaptation ---------------------------------------
 
     def reload_policy(self) -> dict[str, Any]:
-        policy = self.policies.reload()
+        """Explicit reload. A broken file is reported, never raised: the
+        broker keeps serving the last-good policy either way."""
+        try:
+            policy = self.policies.reload()
+        except Exception as exc:
+            return {"ok": False, "error": f"policy reload rejected: {exc}",
+                    "version": self.policies.get().version}
         return {"ok": True, "version": policy.version}
 
     def _on_policy_reload(self, old, policy) -> None:

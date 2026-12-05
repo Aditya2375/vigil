@@ -20,7 +20,6 @@ Usage: uv run python scripts/render_video.py storyboard.json out.mp4
 from __future__ import annotations
 
 import json
-import math
 import os
 import subprocess
 import sys

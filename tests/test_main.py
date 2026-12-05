@@ -15,7 +15,7 @@ def _mint_token(agent: str) -> str:
 
 def _run_broker(tmp_path, lines):
     env = dict(os.environ, VIGIL_AUDIT_LOG=str(tmp_path / "audit.jsonl"),
-               VIGIL_TRUST_STATE=str(tmp_path / "trust.json"))
+               VIGIL_TRUST_STORE=str(tmp_path / "trust.json"))
     proc = subprocess.run(
         [sys.executable, "-m", "broker.main"],
         input="\n".join(lines) + "\n", capture_output=True, text=True, env=env, timeout=30)
@@ -55,3 +55,4 @@ def test_mcp_garbage_params_fail_closed(tmp_path):
     assert out[0]["error"]["code"] == -32603  # blocked, loop alive
     assert out[1]["error"]["code"] == -32603
     assert out[2]["result"]["server"] == "vigil-broker"
+

@@ -3,7 +3,6 @@ restart, the reload is audited, and tool-spec changes are audited as their
 own security-relevant event. This is the Round 3 live-editing path."""
 
 import os
-import shutil
 
 from broker.config import Config
 from broker.core import Broker
@@ -81,3 +80,17 @@ def test_bad_default_fail_rejected():
     src = open(POLICY, encoding="utf-8").read()
     with pytest.raises(PolicyError):
         parse_policy(src + "\ndefault_fail: fail-closd\n")
+
+
+def test_explicit_reload_of_broken_policy_reports_not_raises(tmp_path):
+    """A policy.reload RPC against a broken file must return an error dict
+    and keep serving the last-good policy - never raise through the wire."""
+    broker, policy = _broker(tmp_path)
+    good = broker.reload_policy()
+    assert good["ok"] is True
+    policy.write_text("version: not-a-number\nagents: {}\n")
+    bad = broker.reload_policy()
+    assert bad["ok"] is False and "error" in bad and bad["version"] == good["version"]
+    # still enforcing with the last-good policy afterwards
+    resp = _call(broker, "hrms.read")
+    assert resp["decision"] == "BLOCK"
