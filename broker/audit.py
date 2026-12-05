@@ -88,21 +88,40 @@ class AuditLog:
                             continue
 
     def _resume(self) -> tuple[int, str]:
-        """Continue an existing log instead of silently restarting the chain."""
+        """Continue an existing log instead of silently restarting the chain.
+
+        A crash can tear the final append (fsync orders the write, it cannot
+        complete it). A trailing line that does not parse is that crash
+        artifact, not evidence: leaving it would make every later verification
+        fail on a file the broker itself keeps appending to, so it is removed
+        before the chain resumes. Unparseable content with valid records after
+        it is tampering, not a crash: it is left untouched for verify() to
+        flag, and the chain resumes from the last parseable record.
+        """
         if not self.path.exists() or self.path.stat().st_size == 0:
             return 0, GENESIS
-        next_seq, last_hash = 0, GENESIS
-        with self.path.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                next_seq = int(rec.get("seq", -1)) + 1
-                last_hash = rec.get("chain_hash", last_hash)
+        data = self.path.read_bytes()
+        lines = data.splitlines(keepends=True)
+        next_seq, last_hash, last_good_end = 0, GENESIS, 0
+        pos = 0
+        torn_tail = False
+        for i, raw in enumerate(lines):
+            stripped = raw.strip()
+            pos += len(raw)
+            if not stripped:
+                continue
+            try:
+                rec = json.loads(stripped)
+            except json.JSONDecodeError:
+                if not any(l.strip() for l in lines[i + 1:]):
+                    torn_tail = True
+                continue
+            next_seq = int(rec.get("seq", -1)) + 1
+            last_hash = rec.get("chain_hash", last_hash)
+            last_good_end = pos
+        if torn_tail and last_good_end < len(data):
+            with self.path.open("r+b") as fh:
+                fh.truncate(last_good_end)
         return next_seq, last_hash
 
     def _sign(self, payload: bytes) -> str:
@@ -124,7 +143,15 @@ class AuditLog:
         if self.head_file:
             head = {"seq": rec["seq"], "hash": chain_hash}
             head["sig"] = self._sign(_canonical(head))
-            self._head_path().write_text(json.dumps(head))
+            # Atomic replace + fsync: a torn head file reads as false
+            # tampering in verify_head, so it must never exist.
+            hp = self._head_path()
+            tmp = hp.with_suffix(hp.suffix + ".tmp")
+            with tmp.open("w", encoding="utf-8") as fh:
+                fh.write(json.dumps(head))
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, hp)
         self._seq, self._prev = self._seq + 1, chain_hash
         if self.anchor_path is not None and (rec["seq"] + 1) % self.anchor_every == 0:
             self._write_anchor(rec["seq"], chain_hash)
