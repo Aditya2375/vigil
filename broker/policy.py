@@ -110,12 +110,19 @@ def _parse_tool(name: str, raw: dict[str, Any]) -> ToolRule:
 
 
 def _parse_agent(name: str, raw: dict[str, Any]) -> AgentRule:
+    max_class = str(raw.get("max_resource_class", "Internal"))
+    send_class = str(raw.get("external_send_max_class", "Public"))
+    # A typo here must be LOUD: an unknown class ranks above Restricted, so a
+    # bad value would silently grant the agent every resource class.
+    for field_name, value in (("max_resource_class", max_class), ("external_send_max_class", send_class)):
+        if value not in CLASS_ORDER:
+            raise PolicyError(f"agent {name}: {field_name} must be one of {CLASS_ORDER}, got {value!r}")
     return AgentRule(
         name=name,
         allow_tools=tuple(str(t) for t in raw.get("allow_tools", [])),
         deny_tools=tuple(str(t) for t in raw.get("deny_tools", [])),
-        max_resource_class=str(raw.get("max_resource_class", "Internal")),
-        external_send_max_class=str(raw.get("external_send_max_class", "Public")),
+        max_resource_class=max_class,
+        external_send_max_class=send_class,
         rate_per_minute=int(raw.get("rate_per_minute", 60)),
     )
 

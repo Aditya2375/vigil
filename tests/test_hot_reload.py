@@ -94,3 +94,11 @@ def test_explicit_reload_of_broken_policy_reports_not_raises(tmp_path):
     # still enforcing with the last-good policy afterwards
     resp = _call(broker, "hrms.read")
     assert resp["decision"] == "BLOCK"
+
+
+def test_policy_rejects_typo_resource_class():
+    from broker.policy import parse_policy, PolicyError
+    import pytest
+    bad = "version: 1\nagents:\n  a:\n    max_resource_class: internal\n"
+    with pytest.raises(PolicyError):
+        parse_policy(bad)
