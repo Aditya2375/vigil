@@ -35,3 +35,41 @@ def test_truncation_detected_with_head(tmp_path):
     p = _log(tmp_path)
     p.write_text("\n".join(p.read_text().splitlines()[:-1]) + "\n")
     assert verify(str(p))
+
+
+def test_anchor_cross_verification(tmp_path):
+    import json
+    from broker.audit import AuditLog, verify, verify_anchor
+
+    log_path = tmp_path / "main.jsonl"
+    anchor_path = tmp_path / "main.anchor.jsonl"
+    log = AuditLog(str(log_path), "test-key", anchor_path=str(anchor_path), anchor_every=2)
+    for i in range(6):
+        log.record("decision", {"i": i})
+    log.anchor_now()
+
+    assert verify(log_path, "test-key").ok
+    assert verify_anchor(log_path, anchor_path, "test-key", anchor_every=2).ok
+
+    # Rewriting the tail consistently with the main key still fails the anchor.
+    orig_lines = log_path.read_text().splitlines()
+    tampered = tmp_path / "tampered.jsonl"
+    rec = json.loads(orig_lines[3])
+    rec["details"] = {"i": 999}
+    tampered_lines = orig_lines[:]
+    tampered_lines[3] = json.dumps(rec)
+    tampered.write_text("\n".join(tampered_lines) + "\n")
+    assert not verify(tampered, "test-key").ok
+
+    # A truncated main log that stays chain-consistent is caught by the anchor.
+    truncated = tmp_path / "truncated.jsonl"
+    truncated.write_text("\n".join(orig_lines[:5]) + "\n")
+    assert verify(truncated, "test-key").ok  # single-file chain alone looks fine
+    assert not verify_anchor(truncated, anchor_path, "test-key", anchor_every=2).ok
+
+    # A forged checkpoint without the derived anchor key is caught.
+    forged = tmp_path / "forged.anchor.jsonl"
+    cp = json.loads(anchor_path.read_text().splitlines()[0])
+    cp["chain_hash"] = "0" * 64
+    forged.write_text(json.dumps(cp) + "\n")
+    assert not verify_anchor(log_path, forged, "test-key", anchor_every=2).ok

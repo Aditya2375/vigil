@@ -33,6 +33,17 @@ class Config:
     hmac_key: str = field(
         default_factory=lambda: os.environ.get("VIGIL_HMAC_KEY", "vigil-dev-key")
     )
+    # External audit anchoring: checkpoint every N records into an
+    # independent anchor log (optionally also POSTed to an anchor URL).
+    audit_anchor_path: str = field(
+        default_factory=lambda: os.environ.get("VIGIL_AUDIT_ANCHOR", "audit/vigil-audit.anchor.jsonl")
+    )
+    audit_anchor_every: int = field(
+        default_factory=lambda: int(os.environ.get("VIGIL_AUDIT_ANCHOR_EVERY", "10"))
+    )
+    audit_anchor_url: str = field(
+        default_factory=lambda: os.environ.get("VIGIL_ANCHOR_URL", "")
+    )
     # Per-call processing budget in seconds (sandbox allows 30s per call; we
     # keep our own ceiling far below that so a slow detector can never stall
     # the pipeline).
