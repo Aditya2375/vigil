@@ -4,7 +4,10 @@
 set -euo pipefail
 KIT=${1:?path to unpacked sentinel-sandbox kit}; SUITE=${2:-bronze}
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-rm -rf "$KIT/mybroker" && cp -r "$HERE/mybroker" "$KIT/mybroker"
+rm -rf "$KIT/mybroker" "$KIT/broker"
+cp -r "$HERE/mybroker" "$KIT/mybroker"
+cp -r "$HERE/broker" "$KIT/broker"
+find "$KIT/mybroker" "$KIT/broker" -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
 cd "$KIT"; uv sync -q
 export VIGIL_AUDIT_LOG="$PWD/audit/vigil-audit.jsonl"; rm -rf audit
 uv run sentinel tools >/tmp/vigil-tools.log 2>&1 & T=$!
