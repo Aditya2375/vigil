@@ -12,6 +12,20 @@ from .decision import DEFAULT_THRESHOLDS
 from dataclasses import dataclass, field
 
 
+def _int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, str(default)))
+    except ValueError:
+        return default  # a bad env value must not stop the broker from booting
+
+
+def _float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, str(default)))
+    except ValueError:
+        return default
+
+
 def _bool(name: str, default: bool) -> bool:
     raw = os.environ.get(name)
     if raw is None:
@@ -41,7 +55,7 @@ class Config:
         default_factory=lambda: os.environ.get("VIGIL_AUDIT_ANCHOR", "audit/vigil-audit.anchor.jsonl")
     )
     audit_anchor_every: int = field(
-        default_factory=lambda: int(os.environ.get("VIGIL_AUDIT_ANCHOR_EVERY", "10"))
+        default_factory=lambda: _int("VIGIL_AUDIT_ANCHOR_EVERY", 10)
     )
     audit_anchor_url: str = field(
         default_factory=lambda: os.environ.get("VIGIL_ANCHOR_URL", "")
@@ -50,17 +64,17 @@ class Config:
     # keep our own ceiling far below that so a slow detector can never stall
     # the pipeline).
     call_timeout_s: float = field(
-        default_factory=lambda: float(os.environ.get("VIGIL_CALL_TIMEOUT_S", "5"))
+        default_factory=lambda: _float("VIGIL_CALL_TIMEOUT_S", 5)
     )
     # Decision thresholds on the combined 0-100 risk score.
     risk_monitor_threshold: int = field(
-        default_factory=lambda: int(os.environ.get("VIGIL_RISK_MONITOR", str(DEFAULT_THRESHOLDS[0])))
+        default_factory=lambda: _int("VIGIL_RISK_MONITOR", DEFAULT_THRESHOLDS[0])
     )
     risk_stepup_threshold: int = field(
-        default_factory=lambda: int(os.environ.get("VIGIL_RISK_STEPUP", str(DEFAULT_THRESHOLDS[1])))
+        default_factory=lambda: _int("VIGIL_RISK_STEPUP", DEFAULT_THRESHOLDS[1])
     )
     risk_block_threshold: int = field(
-        default_factory=lambda: int(os.environ.get("VIGIL_RISK_BLOCK", str(DEFAULT_THRESHOLDS[2])))
+        default_factory=lambda: _int("VIGIL_RISK_BLOCK", DEFAULT_THRESHOLDS[2])
     )
     # Trust-score persistence (adaptive trust bonus feature).
     trust_store_path: str = field(
