@@ -60,8 +60,13 @@ withheld), and `policy.reload`. All configuration is via environment variables
 
 ```bash
 vigil-audit verify /path/to/vigil-audit.jsonl
+vigil-audit verify /path/to/vigil-audit.jsonl --anchor /path/to/vigil-audit.anchor.jsonl
 vigil-audit test   # self-test: proves tamper detection works
 ```
+
+The audit chain also drops periodic anchor checkpoints into a second,
+independently keyed log (and can POST them to an external anchor), so even a
+consistent rewrite of the main log's tail is detectable.
 
 ## Layout
 
@@ -71,13 +76,15 @@ broker/            the enforcement point
   policy.py        YAML policy engine with hot reload
   detection/       injection, exfiltration, abuse detectors
   decision.py      four-outcome decision engine + explanations
-  audit.py         hash-chained, HMAC-signed audit log + verifier
+  audit.py         hash-chained, HMAC-signed audit log + verifier + anchor checkpoints
+  model_signal.py  optional caution-only local-model signal (off by default)
   trust.py         adaptive per-agent trust scores
   core.py          the pipeline: identity -> detect -> decide -> audit
 policies/          least-privilege policy for the Acme Global agents
 scripts/demo.py    the demo above
+scripts/heldout.py the frozen held-out evaluation set
 dashboard/         real-time SOC dashboard (bonus)
-docs/              threat model and architecture notes
+docs/              proposal, security evaluation, threat model, model-signal note
 ```
 
 ## License
