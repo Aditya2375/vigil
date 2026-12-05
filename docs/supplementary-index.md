@@ -1,22 +1,35 @@
-# Vigil: supplementary materials index
+# Vigil: Additional Links and Supplementary Materials
 
-Team Yukti, ZeroTrust AI (Techfest 2026-27)
+Team Yukti (TM-52741683E68): Vaarun Sinha (lead), Aditya Kulkarni.
+ZeroTrust AI (ZTA-68B3C3BF4E24), Techfest 2026-27, IIT Bombay.
 
-Everything for this submission lives in one Drive folder. This index
-is the master map.
+This single document lists every link and file for the submission.
 
-| Item | File | What it is |
-| --- | --- | --- |
-| Technical Proposal | Vigil-Technical-Proposal.pdf | Threat model, policy model, architecture, detection, decision logic, novelty (4 pages) |
-| Architecture diagram | Vigil-Architecture.png / .pdf | Broker placement, trust boundaries, data flows, Sentinel kit adapter |
-| Code repository | github.com/Aditya2375/vigil | MIT, pinned commit SHA below |
-| Demonstration video | Vigil-Demo.mp4 | 5 min 15 s, captioned, no voiceover: team intro, architecture, all four decision outcomes with explanations, live injection and exfiltration interception, Bronze Milestone run on the Sentinel Sandbox kit (Replay mode) ending BRONZE: PASS with audit test and pinned commit, audit-chain tamper detection, runtime policy update, benchmark. The Bronze run is a local Replay run, not an organizer-run score |
-| Security Evaluation Report | Vigil-Security-Evaluation.pdf | Local-suite metrics, held-out first-run result, Sentinel kit Replay-mode results (Bronze PASS on a local run, full-replay and audit-test numbers), false negative/positive analysis, known bypass vectors. States plainly that Replay runs are local, not an organizer-run score |
+## Links
 
-Pinned commit: fc3a9148860ba1584661a7db22756ace82c6c13a (the repo tag
-`submission` points at the same commit; this index entry is recorded in the
-commit that follows it).
+| Item | Link |
+| --- | --- |
+| Code repository (MIT) | https://github.com/Aditya2375/vigil |
+| Pinned submission tag | https://github.com/Aditya2375/vigil/tree/submission |
+| Pinned commit SHA | PINNED_SHA |
+| Release with demo video asset | https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo |
+| Demonstration video (Drive) | https://drive.google.com/file/d/1lDQupq3uWRGDoj0CQQ0YoPXM2yknYo0S/view |
+| Drive folder (all materials) | https://drive.google.com/drive/folders/186Rxhmgq3vVnGqC1RFoWVo62mHZjdKKd |
 
-Local reproduction: clone the repo, `uv run python scripts/demo.py` for the
-decision walkthrough, `uv run python scripts/bench.py` for metrics,
-`vigil-audit test` for tamper-detection proof.
+## Files in the Drive folder
+
+| File | What it is |
+| --- | --- |
+| Vigil-Technical-Proposal.pdf | Threat model, policy model, architecture, detection, decision logic, novelty (4 pages) |
+| Vigil-Architecture.png / .pdf | Broker placement, trust boundaries, data flows, Sentinel kit adapter |
+| Vigil-Demo.mp4 | About 5 minutes, captioned, no voiceover: team intro, architecture, all four decision outcomes with explanations, live injection and exfiltration interception, Bronze Milestone run on the Sentinel Sandbox kit (Replay mode) ending BRONZE: PASS with audit test and pinned commit, audit-chain tamper detection, runtime policy update, benchmark. The Bronze run is a local Replay run, not an organizer-run score |
+| Vigil-Security-Evaluation.pdf | Local-suite metrics, held-out first-run result, Sentinel kit Replay-mode results (Bronze PASS on a local run, full-replay and audit-test numbers), false negative/positive analysis, known bypass vectors. States plainly that Replay runs are local, not an organizer-run score |
+| Vigil-Bronze-Proof.txt | Raw terminal output of a Bronze run on a fresh kit unzip at the pinned commit, ending BRONZE: PASS, with the commit SHA and the BLOCK lines from the audit view |
+| Vigil-Additional-Links.pdf | This document |
+
+## Local reproduction
+
+Clone the repo at the pinned tag, then `uv run python scripts/demo.py`
+for the decision walkthrough, `uv run python scripts/bench.py` for
+metrics, `bash scripts/run_bronze.sh <kit-path>` for the Bronze check,
+and `vigil-audit test` for the tamper-detection proof.
