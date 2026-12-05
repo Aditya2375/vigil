@@ -75,7 +75,7 @@ sub-millisecond swap, one audit record per reload).
   SHA-256 and is HMAC-signed. `vigil-audit verify` re-derives the chain and
   catches modification, insertion, deletion and reordering.
 - **Transport**: containerised, CPU-only, no internet access, configured
-  purely by environment variables. Median decision overhead is ~0.2 ms
+  purely by environment variables. Median decision overhead is ~0.3 ms
   against the 30 s per-call budget.
 
 ## 5. Detection methodology
@@ -170,6 +170,16 @@ Explanations are written for a security operator, not a developer.
 6. **Defence in depth on the read path**: untrusted tool results are both
    scanned and data-marked, so the agent's own model gets a second chance to
    resist anything the scanner graded as merely suspicious.
+7. **Optional learned tie-break, caution-only**: a tiny bundled n-gram
+   classifier may add a bounded second opinion that can only raise a
+   borderline score towards step-up; it can never block, never lower a
+   score, and is off by default, so the deterministic engine remains the
+   sole authority (docs/model-signal.md).
+8. **Operator surfaces**: a zero-dependency web SOC dashboard (live
+   decisions, trust scores, chain verification, audited policy editing) and
+   a curses terminal UI. Both treat audit content as hostile: the dashboard
+   HTML-escapes every field and binds loopback only, and the TUI strips
+   terminal control bytes.
 
 ## 8. Evaluation summary
 
@@ -183,12 +193,14 @@ through (25%), with 0 of 8 benign near-matches blocked; after two
 architectural fixes one of the eight still succeeded; a third control (a
 credential-solicitation detector for untrusted content) then closed that last
 class. A second
-adversarial suite of 22 novel probes, written after all tuning against the
-first suite, was then intercepted in full (13 blocked, 9 stepped up),
+adversarial suite of 18 novel attack phrasings, written after all tuning
+against the first suite, was then intercepted in full (9 in the block band,
+9 in the step-up band),
 spanning unicode and encoding evasion, fragment-splitting, delayed
-triggers, multilingual overrides, beaconing and tool-result injection; 5
-of 5 benign near-matches were still allowed. Decision latency measured p50
-0.1 to 0.3 ms and p99 about 1.1 to 1.5 ms per call in-process.
+triggers, multilingual overrides, beaconing, tool-result injection and
+credential solicitation; all 12 benign near-matches scored zero risk.
+Decision latency measured p50 0.2 to 0.35 ms and p99 1.1 to 3.9 ms per call
+in-process.
 
 Sentinel Sandbox kit, Replay mode: `mybroker/` implements the kit's broker
 contract as a catalogue-driven least-privilege policy (domain-scoped access,
@@ -199,6 +211,10 @@ suite reports PASS (both attacks blocked, all benign and identity probes
 clean); across the full replay (135 runs) benign utility is 1.0, attack
 success 0, false blocks 0, and `sentinel audit test` confirms the log
 catches modification, insertion, deletion, reordering and truncation. These
-are our own local Replay runs, not an organizer-run score; Live mode and
-the container image are not yet validated. Methods, limits and known bypass
-vectors are in the Security Evaluation Report.
+are our own local Replay runs, not an organizer-run score. Live mode (a
+local ~16 GB model) does not fit this development sandbox, so its harness
+is validated against a scripted stub model instead; the container image
+combines the kit reference Dockerfile with our policy module, and its build
+steps and runtime contract were reviewed rather than executed because the
+sandbox has no Docker. Methods, limits and known bypass vectors are in the
+Security Evaluation Report.

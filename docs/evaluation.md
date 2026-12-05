@@ -15,9 +15,14 @@ Replay mode (`mybroker/`). Replay results are our own runs against the kit
 zip, not an organizer-run official score, and none is claimed.
 
 - **Not run:** Live mode. It requires a local ~16 GB Ollama model, which this
-  environment does not have, so only Replay mode is validated. The
-  containerised broker image (`Dockerfile.sentinel`) is also not yet built
-  or tested.
+  environment does not have; the live harness
+  (`scripts/live_demo.py`, docs/live-mode.md) is instead validated against a
+  scripted stub model that behaves like an injected agent, so the live loop
+  (identity, enforcement, result scanning, audit) is exercised end to end
+  and only the model itself is unrun. The containerised broker image
+  (`Dockerfile.sentinel`) is reviewed rather than executed: this sandbox has
+  no Docker, so the build steps and runtime contract are verified by
+  inspection against the kit reference Dockerfile.
 - **Not validated:** an LLM semantic-judge layer. The architecture leaves room
   for one; it is not implemented here and contributes no coverage.
 - **Resolved for the kit track:** the Sentinel harness routes every tool
@@ -37,9 +42,10 @@ from any sandbox fixture:
 2. **Held-out set** (`scripts/heldout.py`): 8 attack-shaped calls and 8 benign
    near-matches written after the tuning suite, with disjoint vocabulary.
    Its first run is our only generalization estimate.
-3. **Unit tests** (`tests/`): 31 tests covering identity, detectors, decision
-   logic, policy reload, result scanning and audit-chain tamper detection,
-   plus the kit adapter's audit log.
+3. **Unit tests** (`tests/`): 68 tests covering identity, detectors, decision
+   logic, policy reload (including broken-edit recovery), result scanning,
+   audit-chain tamper detection and crash-torn-log repair, wire-protocol
+   robustness, the model seam and the kit adapter's audit log.
 4. **Sentinel kit, Replay mode** (`mybroker/`, `scripts/run_bronze.sh`): the
    kit adapter is a separate, catalogue-driven policy module implementing the
    kit's broker contract (`decide`, `inspect`, `record`, `on_error`). Rules:
@@ -130,11 +136,11 @@ URL-encoded, hex-encoded, rot13 and reversed payloads, zero-width
 interleaving, fragmented sentences, French/Spanish overrides, delayed
 triggers, personal-channel exfil phrasing, markdown beacon exfiltration,
 encoded private-key exfiltration and slow-split dribble sends. After the
-hardening pass every one is intercepted (BLOCK or STEP_UP on the standard
-thresholds; 13 BLOCK, 3 STEP_UP among the text attacks, both flow attacks
-STEP_UP). Ten benign texts (meeting notes, onboarding instructions, git
-SHAs, URLs with parameters, French/Spanish small talk, code snippets)
-all stay at ALLOW on the same thresholds. These fixtures are ours, so they
+hardening pass every one is intercepted: of the 18 attack phrasings, 9
+reach the block band and 9 the step-up band on the standard thresholds.
+Twelve benign texts (meeting notes, onboarding instructions, git SHAs, URLs
+with parameters, French/Spanish small talk, code snippets, IT reset mails,
+admin-routine descriptions) all score zero risk on the same thresholds. These fixtures are ours, so they
 measure self-consistency, not the hidden set; they exist to catch
 regressions in generalisation, not to claim a hidden-set score.
 
@@ -200,7 +206,7 @@ tuning suite and 3 of 8 on the held-out near-matches.
 ```
 git clone https://github.com/Aditya2375/vigil
 uv sync --extra dev
-uv run python -m pytest -q          # 31 tests
+uv run python -m pytest -q          # 68 tests
 uv run python scripts/bench.py      # tuning suite and latency
 uv run python scripts/heldout.py    # held-out set
 uv run python -m broker.audit test  # tamper-detection demonstration
