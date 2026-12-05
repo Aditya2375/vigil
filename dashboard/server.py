@@ -120,6 +120,9 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--log", default=os.environ.get("VIGIL_AUDIT_LOG", "audit/vigil-audit.jsonl"))
     ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--host", default="127.0.0.1",
+                    help="bind address; loopback by default because there is no auth - "
+                         "the audit log is sensitive and --allow-edit can rewrite policy")
     ap.add_argument("--policy", default=os.environ.get("VIGIL_POLICY_PATH"),
                     help="policy file to show (and edit with --allow-edit)")
     ap.add_argument("--allow-edit", action="store_true",
@@ -128,8 +131,11 @@ def main() -> int:
     Handler.log_path = args.log
     Handler.policy_path = args.policy
     Handler.allow_edit = args.allow_edit
-    server = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)
-    print(f"Vigil SOC dashboard on http://localhost:{args.port} (tailing {args.log})")
+    if args.allow_edit and args.host not in ("127.0.0.1", "::1", "localhost"):
+        print("WARNING: policy editing is enabled on a non-loopback interface; "
+              "anyone who can reach this port can rewrite broker policy.")
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"Vigil SOC dashboard on http://{args.host}:{args.port} (tailing {args.log})")
     if args.policy:
         print(f"policy: {args.policy} ({'editable' if args.allow_edit else 'read-only'})")
     server.serve_forever()
