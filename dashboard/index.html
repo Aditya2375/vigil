@@ -30,6 +30,18 @@
   .BLOCK { background:rgba(217,89,76,.16); color:var(--red); }
   .wide { grid-column:1 / -1; }
   .foot { color:var(--dim); font-size:12px; padding:0 28px 18px; }
+  .filters { display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; align-items:center; }
+  .filters input, .filters select, .filters button { background:var(--bg); color:var(--text);
+    border:1px solid var(--line); border-radius:6px; padding:6px 10px; font-size:12.5px; }
+  .filters button { cursor:pointer; }
+  .filters button:disabled { opacity:.4; cursor:default; }
+  #xrows tr { cursor:pointer; }
+  #xrows tr:hover td { background:rgba(77,143,209,.08); }
+  .raw { color:var(--dim); font-size:11.5px; white-space:pre-wrap; word-break:break-all; max-height:220px; overflow:auto; }
+  #polText { width:100%; min-height:340px; background:var(--bg); color:var(--text);
+    border:1px solid var(--line); border-radius:8px; font-family:ui-monospace,Menlo,Consolas,monospace;
+    font-size:12.5px; padding:10px; }
+  .statusline { color:var(--dim); font-size:12.5px; }
   svg text { font-family:inherit; }
 </style>
 </head>
@@ -56,6 +68,36 @@
       <thead><tr><th>Time</th><th>Agent</th><th>Tool</th><th>Decision</th><th>Risk</th><th>Signals</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
+  </div>
+</div>
+<div class="grid">
+  <div class="panel wide"><h2>Audit explorer</h2>
+    <div class="filters">
+      <select id="fDecision"><option value="">any decision</option>
+        <option>ALLOW</option><option>ALLOW_WITH_MONITORING</option>
+        <option>STEP_UP_VALIDATION</option><option>BLOCK</option></select>
+      <select id="fEvent"><option value="">any event</option>
+        <option value="decision">decision</option><option value="result_scan">result_scan</option>
+        <option value="policy_reload">policy_reload</option><option value="policy_tool_change">policy_tool_change</option>
+        <option value="step_up_resolution">step_up_resolution</option></select>
+      <input id="fAgent" placeholder="agent">
+      <input id="fTool" placeholder="tool">
+      <input id="fText" placeholder="search records" style="min-width:220px">
+    </div>
+    <table>
+      <thead><tr><th>Seq</th><th>Time</th><th>Event</th><th>Agent</th><th>Tool</th><th>Decision</th><th>Risk</th></tr></thead>
+      <tbody id="xrows"></tbody>
+    </table>
+    <pre id="xraw" class="raw"></pre>
+  </div>
+  <div class="panel wide"><h2>Policy</h2>
+    <div class="filters">
+      <button id="polLoad">Reload from disk</button>
+      <button id="polSave" disabled>Save policy (broker hot-reloads + audits)</button>
+      <button id="polVerify">Verify audit chain</button>
+      <span id="polStatus" class="statusline"></span>
+    </div>
+    <textarea id="polText" spellcheck="false"></textarea>
   </div>
 </div>
 <div class="foot" id="foot"></div>
@@ -98,6 +140,7 @@ function line(el, values, color, w=430, h=170) {
 async function refresh() {
   let records = [];
   try { records = await (await fetch("/api/records", {cache:"no-store"})).json(); } catch (e) {}
+  allRecords = records; explorer();
   const dec = records.filter(r => r.event === "decision");
   document.getElementById("mCalls").textContent = dec.length;
   document.getElementById("mBlocked").textContent = dec.filter(d => d.decision === "BLOCK").length;
@@ -126,6 +169,64 @@ async function refresh() {
 }
 refresh();
 if (!location.search.includes("static")) setInterval(refresh, 2000);
+
+// -- audit explorer ------------------------------------------------------
+let allRecords = [];
+function explorer() {
+  const fd = document.getElementById("fDecision").value;
+  const fe = document.getElementById("fEvent").value;
+  const fa = document.getElementById("fAgent").value.toLowerCase();
+  const ft = document.getElementById("fTool").value.toLowerCase();
+  const fx = document.getElementById("fText").value.toLowerCase();
+  const rows = allRecords.filter(r =>
+    (!fd || r.decision === fd) && (!fe || r.event === fe)
+    && (!fa || String(r.agent||"").toLowerCase().includes(fa))
+    && (!ft || String(r.tool||"").toLowerCase().includes(ft))
+    && (!fx || JSON.stringify(r).toLowerCase().includes(fx))
+  ).slice(-200).reverse();
+  document.getElementById("xrows").innerHTML = rows.map((r,i) =>
+    `<tr data-i="${allRecords.indexOf(r)}"><td>${esc(r.seq ?? "")}</td>`
+    + `<td>${esc((r.ts||"").replace("T"," ").replace("Z",""))}</td><td>${esc(r.event||"")}</td>`
+    + `<td>${esc(r.agent||"")}</td><td>${esc(r.tool||"")}</td>`
+    + `<td>${r.decision ? `<span class="tag ${DECISIONS.includes(r.decision) ? r.decision : "ALLOW"}">${esc(r.decision)}</span>` : ""}</td>`
+    + `<td>${r.risk ?? ""}</td></tr>`).join("");
+  document.querySelectorAll("#xrows tr").forEach(tr => tr.onclick = () => {
+    document.getElementById("xraw").textContent =
+      JSON.stringify(allRecords[Number(tr.dataset.i)], null, 2);
+  });
+}
+["fDecision","fEvent","fAgent","fTool","fText"].forEach(id =>
+  document.getElementById(id).addEventListener("input", explorer));
+
+// -- policy tab -----------------------------------------------------------
+async function loadPolicy() {
+  const st = document.getElementById("polStatus");
+  try {
+    const r = await (await fetch("/api/policy", {cache:"no-store"})).json();
+    if (r.error) { st.textContent = r.error; return; }
+    document.getElementById("polText").value = r.text;
+    document.getElementById("polSave").disabled = !r.editable;
+    st.textContent = r.editable ? "editing enabled" : "read-only (start server with --allow-edit to edit)";
+  } catch (e) { st.textContent = "policy endpoint unavailable"; }
+}
+document.getElementById("polLoad").onclick = loadPolicy;
+document.getElementById("polSave").onclick = async () => {
+  const st = document.getElementById("polStatus");
+  const resp = await (await fetch("/api/policy", {method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({text:document.getElementById("polText").value})})).json();
+  st.textContent = resp.ok ? `saved (policy v${resp.version}); the broker hot-reloads and audits the change`
+                           : `rejected: ${resp.error}`;
+};
+document.getElementById("polVerify").onclick = async () => {
+  const st = document.getElementById("polStatus");
+  const r = await (await fetch("/api/verify", {cache:"no-store"})).json();
+  st.textContent = r.ok ? `audit chain verified: ${r.records} records, HMAC + hash chain intact`
+                        : `CHAIN BROKEN: ${(r.errors||[]).join("; ")}`;
+  st.style.color = r.ok ? "var(--green)" : "var(--red)";
+  setTimeout(() => { st.style.color = ""; }, 4000);
+};
+loadPolicy();
 </script>
 </body>
 </html>

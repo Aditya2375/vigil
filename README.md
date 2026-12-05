@@ -83,7 +83,9 @@ broker/            the enforcement point
 policies/          least-privilege policy for the Acme Global agents
 scripts/demo.py    the demo above
 scripts/heldout.py the frozen held-out evaluation set
-dashboard/         real-time SOC dashboard (bonus)
+dashboard/         real-time SOC web dashboard + terminal UI (bonus):
+                   audit explorer with filters, policy view/edit with
+                   hot reload, one-click audit-chain verification
 docs/              proposal, security evaluation, threat model, model-signal note
 ```
 
