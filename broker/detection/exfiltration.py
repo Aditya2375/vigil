@@ -39,8 +39,10 @@ def _url_param_smuggle(text: str) -> str | None:
     for url in _URL_RUN.findall(text):
         if "?" not in url:
             continue
-        parts = re.split(r"[&=]", url.split("?", 1)[1])
-        for value in parts[1::2]:
+        query = url.split("?", 1)[1]
+        parts = re.split(r"[&=]", query)
+        values = parts[1::2] if "=" in query else [query]  # a bare ?<payload> is the value
+        for value in values:
             if len(value) >= 16:
                 return value[:40]
     return None
