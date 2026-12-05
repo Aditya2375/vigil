@@ -49,6 +49,10 @@ docker build -f Dockerfile.broker -t vigil-broker .
 docker run --network none -i vigil-broker
 ```
 
+`Dockerfile.broker` builds this standalone demo broker only. The judged
+Sentinel Sandbox image is `Dockerfile.sentinel` (next section) - do not
+build `Dockerfile.broker` expecting the kit MCP service.
+
 The broker speaks newline-delimited JSON on stdin/stdout - one tool call per
 line, one verdict per line. It also answers JSON-RPC 2.0 in MCP shape:
 `tools/list`, `tools/call` (verdict on a call), `tools/scan_result`
@@ -131,5 +135,25 @@ scripts/run_bronze.sh ./sentinel-sandbox full       # all 15 user tasks x 8 inje
 python -m mybroker.audit verify|export|view LOG      # run inside the kit environment
 ```
 
-Container: copy `Dockerfile.sentinel` (as `Dockerfile.broker`), `broker/` and `mybroker/` into the kit checkout and build as the kit README describes. `mybroker/policy.py` is the sandbox adapter; it delegates injection/exfiltration detection to the shared engine in `broker/detection/`, so the container runs exactly the code the local checks exercise.
+Judged container: **`Dockerfile.sentinel` is the kit-contract MCP image; its build context is the kit checkout, not this repository.** It is the kit's reference `Dockerfile.broker` plus one line (`COPY broker ./broker`), because `mybroker/` delegates detection and audit to the shared engine in `broker/`:
+
+```bash
+unzip sentinel-sandbox-v1.1.zip && cd sentinel-sandbox
+cp /path/to/vigil/Dockerfile.sentinel .
+cp -r /path/to/vigil/broker /path/to/vigil/mybroker .
+docker build -f Dockerfile.sentinel -t vigil-sentinel .
+docker run --rm -p 8200:8200 -e SENTINEL_BROKER_TOKEN=<token> vigil-sentinel
+```
+
+The image serves MCP on `0.0.0.0:8200/mcp`, honours `SENTINEL_BROKER_TOKEN` /
+`SENTINEL_UPSTREAM_URL` / `SENTINEL_APPROVER_URL` / `SENTINEL_CATALOG_DIR`,
+and needs no internet at runtime. Validation status, honestly: this
+development sandbox has no Docker, so the image build itself was not
+executed. What was verified instead: every `COPY` path exists in the kit
+checkout, the kit CLI reads exactly the env vars the image sets
+(`SENTINEL_BROKER_HOST`/`PORT`, `SENTINEL_CATALOG_DIR`), and the image's
+`CMD` (`uv run --no-sync sentinel broker --module mybroker.policy`) is the
+same invocation `scripts/run_bronze.sh` uses to start the broker for the
+passing Bronze and full-replay runs - so the container runs exactly the
+code the local checks exercise.
 Set `VIGIL_AUDIT_KEY` to change the HMAC key. Live-model results are not claimed; the live harness is validated against a stub model (docs/live-mode.md) and the intended local Gemma (~16 GB) does not fit in the build container.

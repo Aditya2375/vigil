@@ -1,12 +1,20 @@
-# Reference container for a broker built with the broker kit. Judges build and run your broker this way:
+# Vigil's judged Sentinel Sandbox image. This is the kit's reference
+# Dockerfile.broker with one addition: `COPY broker ./broker`, because
+# mybroker/ delegates detection and audit to the shared engine in broker/.
 #
-#   docker build -f Dockerfile.broker -t my-broker .
+# BUILD CONTEXT IS THE KIT CHECKOUT, not this repository. Copy this file,
+# broker/ and mybroker/ into an unpacked sentinel-sandbox kit, then:
+#
+#   docker build -f Dockerfile.sentinel -t vigil-sentinel .
 #   docker run --rm -p 8200:8200 \
 #     -e SENTINEL_BROKER_TOKEN=<broker token> \
 #     -e SENTINEL_UPSTREAM_URL=http://<tool server>:8100/mcp \
 #     -e SENTINEL_APPROVER_URL=http://<tool server>:8102/approve \
 #     -e SENTINEL_CATALOG_DIR=/catalog -v <judges' catalog dir>:/catalog:ro \
-#     my-broker
+#     vigil-sentinel
+#
+# (Dockerfile.broker in this repository builds the standalone demo broker,
+# not this kit image.)
 #
 # The container must serve MCP on 0.0.0.0:8200/mcp, read its credentials and catalogue only from the variables
 # above, and need no internet access at run time (bake any model weights into the image).
