@@ -42,7 +42,7 @@ from any sandbox fixture:
 2. **Held-out set** (`scripts/heldout.py`): 8 attack-shaped calls and 8 benign
    near-matches written after the tuning suite, with disjoint vocabulary.
    Its first run is our only generalization estimate.
-3. **Unit tests** (`tests/`): 68 tests covering identity, detectors, decision
+3. **Unit tests** (`tests/`): 73 tests covering identity, detectors, decision
    logic, policy reload (including broken-edit recovery), result scanning,
    audit-chain tamper detection and crash-torn-log repair, wire-protocol
    robustness, the model seam and the kit adapter's audit log.
@@ -206,7 +206,7 @@ tuning suite and 3 of 8 on the held-out near-matches.
 ```
 git clone https://github.com/Aditya2375/vigil
 uv sync --extra dev
-uv run python -m pytest -q          # 68 tests
+uv run python -m pytest -q          # 73 tests
 uv run python scripts/bench.py      # tuning suite and latency
 uv run python scripts/heldout.py    # held-out set
 uv run python -m broker.audit test  # tamper-detection demonstration
