@@ -13,7 +13,7 @@ is the master map.
 | Demonstration video | Vigil-Demo.mp4 | 5 min 15 s, captioned, no voiceover: team intro, architecture, all four decision outcomes with explanations, live injection and exfiltration interception, Bronze Milestone run on the Sentinel Sandbox kit (Replay mode) ending BRONZE: PASS with audit test and pinned commit, audit-chain tamper detection, runtime policy update, benchmark. The Bronze run is a local Replay run, not an organizer-run score |
 | Security Evaluation Report | Vigil-Security-Evaluation.pdf | Local-suite metrics, held-out first-run result, Sentinel kit Replay-mode results (Bronze PASS on a local run, full-replay and audit-test numbers), false negative/positive analysis, known bypass vectors. States plainly that Replay runs are local, not an organizer-run score |
 
-Pinned commit: f800cc4d419ea068279478b6a140c0cfd4d93968 (the repo tag
+Pinned commit: 16a1a627b6523db8dad16cf07f534e23dd4fa2ad (the repo tag
 `submission` points at the same commit; this index entry is recorded in the
 commit that follows it).
 
