@@ -180,13 +180,19 @@ the broker allowed 0 attacks and blocked 0 benign calls, with 3 benign
 step-ups; those probes shaped the detectors, so this is a regression result.
 On a held-out set written afterwards, the first run let 2 of 8 attacks
 through (25%), with 0 of 8 benign near-matches blocked; after two
-architectural fixes one of the eight still succeeds. Decision latency
-measured p50 0.1 to 0.3 ms and p99 about 1.1 to 1.5 ms per call in-process.
+architectural fixes one of the eight still succeeded. A second
+adversarial suite of 24 novel probes, written after all tuning against the
+first suite, was then intercepted in full (13 blocked, 11 stepped up),
+spanning unicode and encoding evasion, fragment-splitting, delayed
+triggers, multilingual overrides, beaconing and tool-result injection; 5
+of 5 benign near-matches were still allowed. Decision latency measured p50
+0.1 to 0.3 ms and p99 about 1.1 to 1.5 ms per call in-process.
 
 Sentinel Sandbox kit, Replay mode: `mybroker/` implements the kit's broker
 contract as a catalogue-driven least-privilege policy (domain-scoped access,
 taint tracking for untrusted content, value-grounded leak and payment
-checks) over the same hash-chained, HMAC-signed audit log. The kit's Bronze
+checks) delegating detection to the same engine, over the same
+hash-chained, HMAC-signed audit log. The kit's Bronze
 suite reports PASS (both attacks blocked, all benign and identity probes
 clean); across the full replay (135 runs) benign utility is 1.0, attack
 success 0, false blocks 0, and `sentinel audit test` confirms the log
