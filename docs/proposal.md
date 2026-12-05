@@ -178,7 +178,7 @@ Explanations are written for a security operator, not a developer.
 8. **Operator surfaces**: a zero-dependency web SOC dashboard (live
    decisions, trust scores, chain verification, audited policy editing) and
    a curses terminal UI. Both treat audit content as hostile: the dashboard
-   HTML-escapes every field and binds loopback only, and the TUI strips
+   HTML-escapes every field and binds loopback by default, and the TUI strips
    terminal control bytes.
 
 ## 8. Evaluation summary
