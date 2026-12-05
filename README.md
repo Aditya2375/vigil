@@ -96,6 +96,14 @@ MIT licensed. See LICENSE.
 ## Demo video
 
 A 90-second captioned walkthrough is attached to the [v0.1-demo release](https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo).
+Regenerate it from the current tree (needs `ffmpeg`; replay mode, no model required):
+
+```
+uv sync --extra video
+bash scripts/record_segments.sh          # real terminal recordings (.cast)
+python scripts/cast_to_mp4.py recordings/injection.cast /tmp/vigil-segments/injection.mp4   # ... per segment
+python scripts/make_video.py /tmp/vigil-segments /tmp/vigil-demo.mp4
+```
 
 ## Sentinel Sandbox broker (Round 1)
 

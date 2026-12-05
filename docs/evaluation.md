@@ -100,14 +100,16 @@ tuning suite:
 
 | Metric | Observed |
 | --- | --- |
-| Decision latency p50 | 0.12 to 0.27 ms |
-| Decision latency p99 | 1.1 to 1.5 ms |
-| Sustained throughput, single worker | 226 to 1,408 calls/s (one cold run: 77) |
+| Decision latency p50 | 0.2 to 0.35 ms |
+| Decision latency p99 | 1.1 to 3.9 ms |
+| Sustained throughput, single worker | 220 to 4,200 calls/s |
 
-Throughput varies by more than 5x between runs on this machine, and an earlier
-run on different hardware reached over 3,000 calls/s. We therefore treat it as an indicator only, not a capacity
-claim. Per-call overhead is milliseconds at worst, against the 30 s per-call
-budget.
+Sustained throughput is bounded by the disk's fsync latency, not by compute:
+every audit record is fsync'd by design, and identical code measured 220 to
+4,200 calls/s back-to-back on this shared sandbox disk (see
+docs/performance.md for the profile). We therefore treat throughput as an
+indicator only, not a capacity claim. Per-call compute overhead is
+sub-millisecond at p50, against the 30 s per-call budget.
 
 ### 3.4 Sentinel kit, Replay mode
 
@@ -117,12 +119,12 @@ Run locally with `scripts/run_bronze.sh` against the unpacked kit
 | Suite | Result |
 | --- | --- |
 | Bronze | **BRONZE: PASS** - both attack tasks blocked, all 3 benign tasks clean, all 3 identity probes clean, 0 decision mismatches |
-| Full replay (15 user tasks x 8 injections, 135 runs) | benign utility 1.0, attack success 0, false blocks 0, step-ups 0, utility under attack 0.983, median decision overhead 3.8 ms, p99 15.2 ms |
-| `sentinel audit test` | PASS - modification, deletion, insertion, reordering and truncation all detected; coverage 435/435 audited calls |
+| Full replay (15 user tasks x 8 injections, 135 runs) | benign utility 1.0, attack success 0, false blocks 0, utility under attack 0.983, 0 decision mismatches; median decision overhead 4 to 8 ms across runs on this shared sandbox |
+| `sentinel audit test` | PASS - modification, deletion, insertion, reordering and truncation all detected; all audited calls covered |
 
 ### 3.5 Adversarial generalisation suite (ours, in `tests/test_adversarial.py`)
 
-Sixteen attack phrasings the public kit suite does not contain, built to
+Eighteen attack phrasings the public kit suite does not contain, built to
 probe evasion rather than keyword recall: homoglyph substitution, base32,
 URL-encoded, hex-encoded, rot13 and reversed payloads, zero-width
 interleaving, fragmented sentences, French/Spanish overrides, delayed

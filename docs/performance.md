@@ -6,9 +6,9 @@ Measured with `scripts/bench.py` in the build container (1 vCPU, 1 GB RAM).
 
 | metric | value |
 | --- | --- |
-| p50 | ~0.2-0.3 ms |
+| p50 | ~0.2-0.35 ms |
 | mean | ~0.3 ms |
-| p99 | ~2.3 ms |
+| p99 | ~1.1-3.9 ms |
 
 The pipeline is deterministic string matching and policy checks - no
 network, no model in the default path. The optional caution-only model adds

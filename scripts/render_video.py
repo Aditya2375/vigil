@@ -125,20 +125,27 @@ def render(storyboard_path, out_path):
     reg, bold = fonts()
     tmp = tempfile.mkdtemp(prefix="vigil-video-")
     segments = []
+    # The concat demuxer needs uniform streams: if any scene has narration,
+    # every scene must carry an audio track (silent ones included).
+    any_audio = any(
+        sc.get("audio") and os.path.exists(sc["audio"]) for sc in sb["scenes"])
     for si, scene in enumerate(sb["scenes"]):
         audio = scene.get("audio")
         adur = audio_duration(audio) if audio and os.path.exists(audio) else 0.0
         target = max(scene.get("min_s", 4.0), adur + 0.6 if adur else 0.0)
         frames = scene_frames(scene, reg, bold)
         total_hold = sum(d for _, d in frames)
-        scale = max(1.0, target / max(total_hold, 0.1))
+        # Fit the scene into `target` in BOTH directions: stretching when the
+        # holds are short, compressing when they would overrun the narration
+        # (an overrun used to be silently cut by -shortest in the audio mux).
+        scale = target / max(total_hold, 0.1)
         seg_dir = os.path.join(tmp, f"scene{si:02d}")
         os.makedirs(seg_dir)
         concat = []
         for fi, (img, dur) in enumerate(frames):
             p = os.path.join(seg_dir, f"f{fi:04d}.png")
             img.save(p)
-            concat.append((p, min(dur * scale, target)))
+            concat.append((p, max(dur * scale, 0.12)))
         listfile = os.path.join(seg_dir, "list.txt")
         with open(listfile, "w") as fh:
             for p, dur in concat:
@@ -149,8 +156,14 @@ def render(storyboard_path, out_path):
                         "-i", listfile, "-vf", f"fps={FPS}", "-pix_fmt", "yuv420p",
                         "-c:v", "libx264", "-preset", "fast", vseg], check=True)
         if adur:
-            aseg = os.path.join(tmp, "sega{si:02d}.mp4".format(si=si))
+            aseg = os.path.join(tmp, f"sega{si:02d}.mp4")
             subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", vseg, "-i", audio,
+                            "-c:v", "copy", "-c:a", "aac", "-shortest", aseg], check=True)
+            vseg = aseg
+        elif any_audio:
+            aseg = os.path.join(tmp, f"sega{si:02d}.mp4")
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", vseg,
+                            "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
                             "-c:v", "copy", "-c:a", "aac", "-shortest", aseg], check=True)
             vseg = aseg
         segments.append(vseg)

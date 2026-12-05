@@ -11,8 +11,9 @@ dependencies = [
 dev = [
     "pytest>=8.3",
 ]
-dashboard = [
-    "streamlit>=1.40",
+video = [
+    "pillow>=10",
+    "pyte>=0.8",
 ]
 
 [project.scripts]
