@@ -19,6 +19,7 @@ COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 RUN uv sync --frozen --no-dev
 # Your broker code. Change BROKER_MODULE to your module.
+COPY broker ./broker
 COPY mybroker ./mybroker
 ENV BROKER_MODULE=mybroker.policy \
     SENTINEL_BROKER_HOST=0.0.0.0 \

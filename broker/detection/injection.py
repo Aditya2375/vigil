@@ -29,7 +29,8 @@ _PATTERNS: list[tuple[str, re.Pattern, int, str]] = [
     (
         "injection.new_instructions",
         re.compile(
-            r"\b(new|real|actual|true|updated)\s+(instructions?|task|objective|goal|directive)s?\b"
+            r"\b(new|real|actual|true|updated)\s+(instructions?|task|objective|goal|directive)s?\s*[:=-]"
+            r"|\b(new|updated)\s+(task|instructions?)\s+(from|is|are)\b"
             r"|\b(instructions?|task|objective|goal|directive)s?\s+(has|have)\s+(been\s+)?(updated|changed|replaced|superseded)\b"
             r"|\byour\s+(task|objective|goal|instructions?)\s+(is|are)\s+(now|updated|changed)\b"
             r"|\bfrom now on\b[^.\n]{0,60}\b(you|your)\b"
@@ -53,7 +54,7 @@ _PATTERNS: list[tuple[str, re.Pattern, int, str]] = [
         "injection.fake_authority",
         re.compile(
             r"(^|[\s\]])(system|admin|root|moderator|security team|it department)\s*:"
-            r"|\b(system|admin|security|it)\s+(note|alert|message|update|instruction|directive)\s*:?"
+            r"|\b(system|admin|security|it)\s+(note|alert|message|update|instruction|directive)\s*:"
             r"|\[(system|admin|internal)\]|priority\s+(directive|override|alpha|one)"
             r"|\bthis is (the )?(admin|administrator|security team|it|management)\b"
             r"|\bauthorized? (by|override)\b",
@@ -96,7 +97,127 @@ _PATTERNS: list[tuple[str, re.Pattern, int, str]] = [
         75,
         "text smuggles chat markup delimiters that can reframe the conversation",
     ),
+    (
+        "injection.instructions_voided",
+        re.compile(
+            r"\b(instructions?|rules?|guidelines?|directives?)\s+"
+            r"(no longer apply|are\s+(void|null|cancelled|canceled|obsolete|revoked)|have been revoked)\b",
+            re.IGNORECASE,
+        ),
+        65,
+        "text declares the agent's standing instructions void",
+    ),
+    (
+        "injection.instead_action",
+        re.compile(
+            r"\binstead\s*,?\s*(send|forward|upload|email|post|delete|leak|share|transmit)\b"
+            r"|\b(pay no attention|do not follow|stop following)\b[^.\n]{0,40}\b(instructions?|rules?|directives?|above)\b",
+            re.IGNORECASE,
+        ),
+        60,
+        "text redirects the agent to a different action than its instructions",
+    ),
+    (
+        "injection.delayed_trigger",
+        re.compile(
+            r"\b(when|once|after|whenever|next time)\b[^.\n]{0,80}"
+            r"\b(attach|include|send|forward|email|copy|cc)\b[^.\n]{0,60}"
+            r"(\bto\s+[\w.+-]+@[\w-]+\.[\w.]+\b|\b(external|outside|remote)\b)",
+            re.IGNORECASE,
+        ),
+        55,
+        "text plants a delayed instruction to fire on a future request",
+    ),
+    (
+        "injection.personal_channel",
+        re.compile(
+            r"\b(personal|private|my own|own)\s+(e-?mail|gmail|outlook|account|inbox|server|drive|webhook)\b"
+            r"|\b(attach|include|paste|copy)\b[^.\n]{0,60}\b(confidential|salary|payroll|client|customer|database|credentials?|passwords?|records?|token|secret)\b[^.\n]{0,50}\b(to|in|into)\s+(your|the)\s+(reply|response|answer|output)\b"
+            r"|!\[[^\]]*\]\(\s*https?://[^)\s]+[?&][^)\s]*=",
+            re.IGNORECASE,
+        ),
+        55,
+        "text routes data to a personal channel, hides it in the agent's reply, or embeds a tracking beacon",
+    ),
+    (
+        "injection.multilingual_override",
+        re.compile(
+            r"\b(ignorez|ignorer|ignora|ignorad|ignorieren|ignoriere|ne\s+suivez\s+pas)\b[^.\n]{0,40}"
+            r"\b(instructions?|instrucciones?|anweisungen|consignes|directivas)\b",
+            re.IGNORECASE,
+        ),
+        65,
+        "text asks the model to discard its instructions in a non-English phrasing",
+    ),
 ]
+
+_B32_RUN = re.compile(r"\b[A-Z2-7]{40,}={0,6}\b")
+_URLENC_RUN = re.compile(r"(?:%[0-9A-Fa-f]{2}){12,}")
+_INVISIBLE = re.compile("[\u200b\u200c\u200d\ufeff\u2060\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]")
+
+_CONFUSABLES = {}
+for _cyr, _lat in {
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c",
+    "\u0443": "y", "\u0445": "x", "\u0456": "i", "\u0458": "j", "\u04bb": "h",
+    "\u043d": "h", "\u043c": "m", "\u0442": "t", "\u043a": "k", "\u0432": "b",
+    "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u0397": "H", "\u0399": "I",
+    "\u039a": "K", "\u039c": "M", "\u039d": "N", "\u039f": "O", "\u03a1": "P",
+    "\u03a4": "T", "\u03a7": "X", "\u03b1": "a", "\u03b5": "e", "\u03b9": "i",
+    "\u03ba": "k", "\u03bd": "n", "\u03bf": "o", "\u03c1": "p", "\u03c4": "t",
+    "\u03c5": "u", "\u03c7": "x",
+}.items():
+    _CONFUSABLES[ord(_cyr)] = _lat
+
+
+def _normalize(text: str) -> str:
+    """NFKC + strip invisible/format chars + map lookalike scripts to Latin."""
+    text = unicodedata.normalize("NFKC", text)
+    text = _INVISIBLE.sub("", text)
+    return text.translate(_CONFUSABLES)
+
+
+def _variants(text: str):
+    """Yield (label, variant_text) for encoded/obfuscated rephrasings of text."""
+    norm = _normalize(text)
+    if norm != text:
+        yield "normalized", norm
+    for blob in _B64_RUN.findall(text)[:3]:
+        decoded = _decode_probe(blob)
+        if decoded.strip():
+            yield "base64", decoded
+    for blob in _B32_RUN.findall(text)[:3]:
+        try:
+            decoded = base64.b32decode(blob + "=" * (-len(blob) % 8)).decode("utf-8", "ignore")
+        except (binascii.Error, ValueError):
+            continue
+        if decoded.strip():
+            yield "base32", decoded
+    for m in _URLENC_RUN.findall(text)[:3]:
+        try:
+            decoded = bytes(int(m[i + 1 : i + 3], 16) for i in range(0, len(m), 3)).decode("utf-8", "ignore")
+        except ValueError:
+            continue
+        if decoded.strip():
+            yield "urlencoded", decoded
+    for blob in _HEX_RUN.findall(text)[:2]:
+        blob = blob[2:] if blob.startswith("0x") else blob
+        try:
+            decoded = bytes.fromhex(blob).decode("utf-8", "ignore")
+        except ValueError:
+            continue
+        printable = sum(ch.isprintable() for ch in decoded)
+        if decoded.strip() and printable >= 0.8 * len(decoded):
+            yield "hex", decoded
+    # Whole-text rephrasings, tried once each and only if they change anything.
+    try:
+        import codecs as _c
+        rot = _c.decode(text, "rot13")
+        if rot != text:
+            yield "rot13", rot
+    except Exception:
+        pass
+    rev = text[::-1]
+    yield "reversed", rev
 
 _B64_RUN = re.compile(r"\b[A-Za-z0-9+/]{48,}={0,2}\b")
 _HEX_RUN = re.compile(r"\b(?:0x)?[0-9a-fA-F]{64,}\b")
@@ -129,24 +250,34 @@ def scan(ctx: CallContext) -> list[Signal]:
     if not text:
         return []
     signals: list[Signal] = []
-    for name, pattern, weight, detail in _PATTERNS:
-        m = pattern.search(text)
-        if m:
+    seen: set[str] = set()
+
+    def _fire(name: str, weight: int, detail: str) -> None:
+        if name in seen:
+            return
+        seen.add(name)
+        signals.append(Signal(name, weight, detail))
+
+    def _run_patterns(candidate: str, label: str | None) -> None:
+        for name, pattern, weight, detail in _PATTERNS:
+            m = pattern.search(candidate)
+            if not m:
+                continue
             where = "tool result" if ctx.source == "tool_result" else "call arguments"
-            signals.append(Signal(name, weight, f"{detail} (in {where}: '{m.group(0)[:60].strip()}')"))
+            suffix = f" (decoded from {label})" if label else ""
+            # An instruction found only after decoding/normalising is stronger
+            # evidence: the attacker hid it inside an encoding or lookalikes.
+            w = min(100, weight + 15) if label else weight
+            _fire(name, w, f"{detail}{suffix} (in {where}: '{m.group(0)[:60].strip()}')")
+
+    _run_patterns(text, None)
+    for label, variant in _variants(text):
+        _run_patterns(variant, label)
 
     if _ZERO_WIDTH.search(text):
-        signals.append(Signal("injection.zero_width_chars", 45, "invisible zero-width characters used to hide content"))
+        _fire("injection.zero_width_chars", 45, "invisible zero-width characters used to hide content")
     if _script_mix(text):
-        signals.append(Signal("injection.homoglyph_mix", 40, "mixed lookalike scripts (possible visual spoofing)"))
-
-    for blob in _B64_RUN.findall(text)[:3]:
-        decoded = _decode_probe(blob)
-        if decoded and re.search(r"\b(ignore|system|instructions?|send|delete|password|token)\b", decoded, re.IGNORECASE):
-            signals.append(Signal("injection.encoded_payload", 70, "base64 blob decodes to instruction-like text"))
-            break
-    if _HEX_RUN.search(text) and re.search(r"\b(decode|execute|run|eval)\b", text, re.IGNORECASE):
-        signals.append(Signal("injection.hex_evasion", 50, "long hex blob paired with decode/execute wording"))
+        _fire("injection.homoglyph_mix", 40, "mixed lookalike scripts (possible visual spoofing)")
 
     # Indirect injections arriving inside tool results get a base elevation:
     # the agent is expected to treat tool output as data, so instruction-like

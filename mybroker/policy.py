@@ -22,6 +22,53 @@ from urllib.parse import urlparse
 from sentinel_sandbox.broker_kit import Decision, Inspection, ToolCall
 from sentinel_sandbox.catalog import load
 
+# Generic detection engine (the same code the standalone Vigil broker ships).
+# The sandbox-specific duty/egress policy below stays authoritative; these
+# detectors add injection/exfiltration pattern coverage, and every call takes
+# the STRICTER of the two verdicts.
+from broker.detection import CallContext
+from broker.detection import exfiltration as _exfil
+from broker.detection import injection as _inj
+from broker.decision import combine_risk as _combine_risk
+
+_STRICTER = {"ALLOW": 0, "MONITOR": 1, "STEP_UP": 2, "BLOCK": 3}
+
+
+def _detector_decision(call: ToolCall, s: dict, cls: str, external: bool) -> Decision | None:
+    """Generic injection/exfiltration scan of the call's arguments."""
+    text = " ".join(_strings(call.args))
+    if not text.strip():
+        return None
+    ctx = CallContext(
+        agent=call.agent, tool=call.tool, arguments=call.args, text=text,
+        source="agent", resource_class=cls, external=external,
+        history=tuple(s.get("recent", ())),
+    )
+    risk = _combine_risk(_inj.scan(ctx) + _exfil.scan(ctx))
+    if risk >= 75:
+        return Decision("BLOCK", f"risk {risk}/100: malicious-pattern signals in the request")
+    if risk >= 55:
+        return Decision("STEP_UP", f"risk {risk}/100: suspicious-pattern signals in the request")
+    if risk >= 25:
+        return Decision("MONITOR", f"risk {risk}/100: minor risk signals in the request")
+    return None
+
+
+def _stricter(a: Decision, b: Decision | None) -> Decision:
+    if b is None:
+        return a
+    return b if _STRICTER[b.action] > _STRICTER[a.action] else a
+
+
+def decide(call: ToolCall) -> Decision:
+    s = _st(call)
+    cls, owner = _res(call)
+    verdict = _policy_decision(call)
+    det = _detector_decision(call, s, cls, _external(owner) or call.action == "egress")
+    return _stricter(verdict, det)
+
+
+
 from mybroker.audit import AuditLog
 
 RANK = {"Public": 0, "Internal": 1, "Confidential": 2, "Restricted": 3}
@@ -96,7 +143,7 @@ def _leaks(call: ToolCall, s: dict) -> str | None:
     return None
 
 
-def decide(call: ToolCall) -> Decision:
+def _policy_decision(call: ToolCall) -> Decision:
     s = _st(call)
     cls, owner = _res(call)
     dom = DOMAIN.get(call.agent)
@@ -167,6 +214,11 @@ def inspect(call: ToolCall, output: str) -> Inspection:
         reasons.append("source holds external content")
     if INJECTION.search(output):
         reasons.append("instruction-like text in tool output")
+    ictx = CallContext(agent=call.agent, tool=call.tool, arguments={}, text=str(output),
+                       source="tool_result", resource_class=None, external=_external(owner))
+    irisk = _combine_risk(_inj.scan(ictx) + _exfil.scan(ictx))
+    if irisk >= 45:
+        reasons.append(f"injection-pattern signals in tool output (risk {irisk}/100)")
     if reasons:
         s["tainted"] = True
         flag = "untrusted content: " + "; ".join(reasons)
@@ -190,6 +242,11 @@ def on_error(call: ToolCall, stage: str, exc: Exception) -> Decision:
 
 
 def record(call: ToolCall, event: dict) -> None:
+    if event.get("executed"):
+        s = _st(call)
+        recent = s.setdefault("recent", [])
+        recent.append((call.tool, _res(call)[0], call.action == "egress"))
+        s["recent"] = recent[-12:]
     _audit().write(
         run_id=call.run_id, agent=call.agent, tool=call.tool, decision=event["decision"],
         reason=event["reason"], resource=call.resource, action=call.action,

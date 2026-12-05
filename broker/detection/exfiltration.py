@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 
 from . import CallContext, Signal
+from .injection import _variants
 
 _SECRET_PATTERNS: list[tuple[str, re.Pattern, int, str]] = [
     ("exfil.api_key", re.compile(r"\b(?:sk|pk|api|key|token|secret|bearer)[-_]?[A-Za-z0-9]{16,}\b", re.IGNORECASE), 55, "possible API key or token in payload"),
@@ -88,4 +89,26 @@ def scan(ctx: CallContext) -> list[Signal]:
             "exfil.bulk_transfer", 50,
             f"large payload ({len(text)} chars) heading to an external tool",
         ))
+
+    # Secrets hidden inside encodings: decode and rescan for secret patterns.
+    names = {s.name for s in signals}
+    for label, variant in _variants(text):
+        if label not in ("base64", "base32", "hex", "urlencoded"):
+            continue
+        for name, pattern, weight, detail in _SECRET_PATTERNS:
+            if name in names or name + ".encoded" in names:
+                continue
+            if pattern.search(variant):
+                w = min(100, weight + 20) if ctx.external else weight
+                signals.append(Signal(name + ".encoded", w, detail + f" (decoded from {label})"))
+                names.add(name + ".encoded")
+
+    # Dribble: many small external sends in a short window, none large alone.
+    if ctx.external and ctx.history:
+        recent_external = [h for h in ctx.history[-EXFIL_WINDOW:] if len(h) >= 3 and h[2]]
+        if len(recent_external) >= 2 and "exfil.bulk_transfer" not in names:
+            signals.append(Signal(
+                "exfil.dribble", 55,
+                f"{len(recent_external) + 1} external sends within the last {EXFIL_WINDOW} calls",
+            ))
     return signals

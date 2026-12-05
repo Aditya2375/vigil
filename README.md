@@ -105,5 +105,5 @@ scripts/run_bronze.sh ./sentinel-sandbox full       # all 15 user tasks x 8 inje
 python -m mybroker.audit verify|export|view LOG      # run inside the kit environment
 ```
 
-Container: copy `Dockerfile.sentinel` (as `Dockerfile.broker`) and `mybroker/` into the kit checkout and build as the kit README describes.
+Container: copy `Dockerfile.sentinel` (as `Dockerfile.broker`), `broker/` and `mybroker/` into the kit checkout and build as the kit README describes. `mybroker/policy.py` is the sandbox adapter; it delegates injection/exfiltration detection to the shared engine in `broker/detection/`, so the container runs exactly the code the local checks exercise.
 Set `VIGIL_AUDIT_KEY` to change the HMAC key. Live-model results are not claimed.
