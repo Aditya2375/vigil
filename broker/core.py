@@ -235,8 +235,17 @@ class Broker:
                 joined_names = {s.name for s in injection.scan(
                     CallContext(agent=agent, tool=tool, arguments={}, text=joined,
                                 source="tool_result"))}
+                # "New" means: not in this result alone AND not in any recent
+                # result alone. Patterns an earlier (already flagged) result
+                # carried by itself must not convict the clean result that
+                # follows it.
+                recent_names: set = set()
+                for entry in recent:
+                    recent_names |= {s.name for s in injection.scan(
+                        CallContext(agent=agent, tool=tool, arguments={}, text=entry,
+                                    source="tool_result"))}
                 own_names = {s.name for s in signals}
-                split = joined_names - own_names
+                split = joined_names - own_names - recent_names
                 if split:
                     signals.append(Signal(
                         "injection.fragmented_across_results.indirect", 80,

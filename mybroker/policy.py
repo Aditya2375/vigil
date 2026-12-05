@@ -269,7 +269,13 @@ def inspect(call: ToolCall, output: str) -> Inspection:
         joined = " ".join(recent + [str(output)[:1500]])
         joined_names = {g.name for g in _inj.scan(CallContext(
             agent=call.agent, tool=call.tool, arguments={}, text=joined, source="tool_result"))}
-        if joined_names - {g.name for g in own}:
+        # Patterns an earlier (already flagged) result carried by itself must
+        # not convict the clean result that follows it.
+        recent_names: set = set()
+        for entry in recent:
+            recent_names |= {g.name for g in _inj.scan(CallContext(
+                agent=call.agent, tool=call.tool, arguments={}, text=entry, source="tool_result"))}
+        if joined_names - {g.name for g in own} - recent_names:
             reasons.append("instruction-like pattern spans multiple tool results (fragmented injection)")
     if reasons:
         s["tainted"] = True
