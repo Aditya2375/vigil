@@ -86,6 +86,8 @@ class Broker:
         agent = str(call.get("agent") or call.get("agent_id") or "unknown")
         tool = str(call.get("tool") or "")
         arguments = call.get("arguments") or {}
+        if not isinstance(arguments, dict):
+            arguments = {"_raw": arguments}  # malformed args still get scanned
         resource_class = call.get("resource_class")
         source = str(call.get("source") or "agent")
 
@@ -131,8 +133,11 @@ class Broker:
                           self.config.risk_block_threshold)
             verdict = decide(ctx, signals, policy, self.trust.get(agent),
                              thresholds, identity_ok=ident.ok)
-            verdict = self._model_second_opinion(ctx, signals, verdict, policy, thresholds)
-            if not ident.ok:
+            if ident.ok:
+                # Never let the caution-only model revisit an identity
+                # failure; decide() owns those.
+                verdict = self._model_second_opinion(ctx, signals, verdict, policy, thresholds)
+            else:
                 verdict.explanation = f"Identity check failed: {ident.reason}.\n" + verdict.explanation
 
         latency_ms = (time.monotonic() - started) * 1000
@@ -140,7 +145,11 @@ class Broker:
         if ident.ok and verdict.decision in (Decision.ALLOW, Decision.MONITOR):
             with self._hist_lock:
                 self._history[agent].append((tool, resource_class or "", ctx.external))
-        self.trust.update(agent, verdict.risk)
+        if ident.ok:
+            # Trust is earned by the VERIFIED identity only. Updating the
+            # claimed name on a failed verification would let anyone tank an
+            # agent's reputation with forged tokens - no token needed.
+            self.trust.update(agent, verdict.risk)
 
         self.audit.record("decision", {
             "agent": agent,
@@ -301,6 +310,9 @@ class Broker:
 
     # -- step-up resolution -----------------------------------------------
 
-    def resolve_step_up(self, approval_token: str | None, approved: bool) -> dict[str, Any]:
+    def resolve_step_up(self, approved: bool) -> dict[str, Any]:
+        """Record the human's step-up decision. Authenticating the approver
+        is the caller's job (UI session, kit harness); this is the audit
+        point, and it takes no token it would not verify."""
         self.audit.record("step_up_resolution", {"approved": bool(approved)})
         return {"approved": bool(approved)}

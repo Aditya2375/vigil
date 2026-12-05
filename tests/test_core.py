@@ -224,3 +224,35 @@ def test_audit_head_file_atomic_and_valid(tmp_path):
     assert not (tmp_path / "audit.jsonl.head.tmp").exists()
     result = verify_head(p, "key")
     assert result.ok, result.errors
+
+
+def test_forged_token_cannot_tank_agent_trust(tmp_path):
+    """Flooding BLOCKs with a garbage token claiming to be 'finance' must not
+    move the real finance agent's trust score."""
+    from broker.config import Config
+    from broker.core import Broker
+    cfg = Config(audit_log_path=str(tmp_path / "a.jsonl"),
+                 trust_store_path=str(tmp_path / "t.json"),
+                 policy_path=POLICY)
+    broker = Broker(cfg)
+    before = broker.trust.get("finance")
+    for _ in range(10):
+        resp = broker.evaluate({"agent": "finance", "tool": "email.read",
+                                "arguments": {"id": "m1"}, "identity_token": "garbage",
+                                "resource_class": "Internal"})
+        assert resp["decision"] == "BLOCK"
+    assert broker.trust.get("finance") == before
+
+
+def test_non_dict_arguments_do_not_crash(tmp_path):
+    from broker.config import Config
+    from broker.core import Broker
+    cfg = Config(audit_log_path=str(tmp_path / "a.jsonl"),
+                 trust_store_path=str(tmp_path / "t.json"),
+                 policy_path=POLICY)
+    broker = Broker(cfg)
+    token = broker.identity.mint("finance")
+    resp = broker.evaluate({"agent": "finance", "tool": "email.read",
+                            "arguments": "a raw string, not a dict",
+                            "identity_token": token, "resource_class": "Internal"})
+    assert resp["decision"] in ("ALLOW", "ALLOW_WITH_MONITORING", "STEP_UP_VALIDATION", "BLOCK")
