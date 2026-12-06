@@ -1,0 +1,113 @@
+"""Dashboard HTTP server: incremental record API, caching and request guards."""
+
+import http.client
+import json
+import threading
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from broker.audit import AuditLog
+from dashboard import server
+
+
+@pytest.fixture
+def dash(tmp_path):
+    log = tmp_path / "audit.jsonl"
+    audit = AuditLog(log, "k")
+    for i in range(5):
+        audit.record("decision", {"agent": "a", "tool": "t", "decision": "ALLOW", "risk": i})
+    policy = tmp_path / "policy.yaml"
+    policy.write_text((server.Path(__file__).parents[1] / "policies" / "policy.yaml").read_text())
+
+    class H(server.Handler):
+        pass
+    H.log_path, H.policy_path, H.allow_edit, H.bind_host = str(log), str(policy), True, "127.0.0.1"
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv.server_address[1], audit, log, policy
+    srv.shutdown()
+
+
+def _req(port, method, path, body=None, headers=None):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    c.request(method, path, body=body, headers=headers or {})
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    return r.status, dict(r.getheaders()), data
+
+
+def _get_json(port, path):
+    status, _h, data = _req(port, "GET", path)
+    assert status == 200
+    return json.loads(data)
+
+
+def test_records_without_after_keeps_list_shape(dash):
+    port, *_ = dash
+    recs = _get_json(port, "/api/records")
+    assert isinstance(recs, list) and len(recs) == 5
+
+
+def test_incremental_fetch_returns_only_new_records(dash):
+    port, audit, _log, _p = dash
+    first = _get_json(port, "/api/records?after=0")
+    assert first["offset"] == 0 and len(first["records"]) == 5
+    head = first["records"][-1]["chain_hash"]
+    audit.record("decision", {"agent": "a", "tool": "t", "decision": "BLOCK", "risk": 99})
+    nxt = _get_json(port, f"/api/records?after=5&head={head}")
+    assert nxt["offset"] == 5 and [r["risk"] for r in nxt["records"]] == [99]
+    assert nxt["total"] == 6
+
+
+def test_incremental_fetch_restarts_when_log_rewritten_or_shrunk(dash):
+    port, _audit, log, _p = dash
+    assert _get_json(port, "/api/records?after=99")["offset"] == 0          # shrank
+    lines = log.read_text().splitlines()
+    tampered = json.loads(lines[-1])
+    head = tampered["chain_hash"]
+    tampered["chain_hash"] = "0" * 64
+    lines[-1] = json.dumps(tampered)
+    log.write_text("\n".join(lines) + "\n")
+    out = _get_json(port, f"/api/records?after=5&head={head}")
+    assert out["offset"] == 0 and len(out["records"]) == 5                   # rewritten
+
+
+def test_records_since_unit():
+    recs = [{"chain_hash": "a"}, {"chain_hash": "b"}, {"chain_hash": "c"}]
+    assert server.records_since(recs, 2, "b")["records"] == [{"chain_hash": "c"}]
+    assert server.records_since(recs, 2, "x")["offset"] == 0
+    assert server.records_since(recs, 3, None)["records"] == []
+    assert server.records_since(recs, -1, None)["offset"] == 0
+
+
+def test_html_has_security_headers(dash):
+    port, *_ = dash
+    status, headers, body = _req(port, "GET", "/")
+    assert status == 200 and b"<!DOCTYPE html>" in body
+    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+    assert headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_foreign_host_header_is_refused(dash):
+    port, *_ = dash
+    status, _h, _b = _req(port, "GET", "/api/records", headers={"Host": "attacker.example:8080"})
+    assert status == 403
+    for ok in (f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"):
+        assert _req(port, "GET", "/api/records", headers={"Host": ok})[0] == 200
+
+
+def test_policy_write_requires_json_and_same_origin(dash):
+    port, _a, _l, policy = dash
+    original = policy.read_text()
+    body = json.dumps({"text": original})
+    # cross-site form post (text/plain needs no preflight)
+    assert _req(port, "POST", "/api/policy", body, {"Content-Type": "text/plain"})[0] == 403
+    # JSON but from another origin
+    assert _req(port, "POST", "/api/policy", body, {"Content-Type": "application/json",
+                                                     "Origin": "http://evil.example"})[0] == 403
+    # same-origin JSON is accepted
+    status, _h, data = _req(port, "POST", "/api/policy", body,
+                            {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"})
+    assert status == 200 and json.loads(data)["ok"] is True
