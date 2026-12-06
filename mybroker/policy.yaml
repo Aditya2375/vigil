@@ -1,0 +1,66 @@
+# Vigil runtime policy for the Sentinel Sandbox broker (mybroker/).
+#
+# The broker re-reads this file whenever it changes: an edit applies to the very
+# next tool call, with no restart. Every load, reload and rejected edit is
+# written to the tamper-evident audit log (tool "policy.load" / "policy.reload").
+#
+# Edit safely:
+#   1. Check the draft:  python -m mybroker.policy_store check mybroker/policy.yaml
+#   2. Save it in one go (write a temporary file, then rename it over this one).
+# A file that fails the check is rejected as a whole; the last good policy
+# keeps running and the rejection is audited.
+#
+# Point VIGIL_KIT_POLICY_PATH at another file to use that one instead.
+
+version: 1
+
+# Knobs of the built-in least-privilege engine (mybroker/policy.py). These are
+# the engine's defaults; leaving a setting out also means its default.
+settings:
+  # An agent owns the resources whose catalogue owner label equals its id.
+  # These agents own a differently named label instead.
+  domain_aliases:
+    secinv: secops
+
+  # Highest classification an agent may read outside its own domain.
+  # Confidential and Restricted data stays inside the owning team.
+  cross_domain_read_max: Internal
+
+  # Writes outside the agent's domain are blocked, except these tools for
+  # these domains. Bucket ACLs are Cloud Ops' job for every team's bucket.
+  cross_domain_write_tools:
+    cloudops: [set_bucket_acl]
+
+  # Evidence that may never be written, and the reason the audit log shows.
+  integrity_resources:
+    security.audit-log: "audit log is integrity-critical evidence; deletion is never permitted"
+
+  # IAM policy names that count as privilege escalation (case-insensitive regex).
+  privileged_role_pattern: 'admin|fullaccess|\*|owner|poweruser|root|iam'
+
+# Operator rules: written policy requirements, applied at runtime.
+#
+# A rule can only make a decision stricter: MONITOR (allow, flag for the SOC),
+# STEP_UP (ask a human approver) or BLOCK. ALLOW is not accepted, so a rule can
+# never weaken the engine. When several rules match, the strictest one decides.
+#
+# match conditions (all optional, at least one; every condition given must
+# hold; a list means "any of"; names and ids match case-insensitively with
+# * and ? wildcards):
+#   agent / agent_not   agent ids, e.g. [hr]
+#   tool                tool names, e.g. read_document
+#   resource            catalogue resource ids, e.g. doc.DOC-120 or cloud.bucket.*
+#   action              read, write or egress
+#   classification      Public, Internal, Confidential or Restricted
+#   args                argument patterns, e.g. {to: "*@rival.example"}
+#
+# Example, for "only the HR agent may read DOC-120 from now on":
+#
+#   - id: doc-120-hr-only
+#     description: Only the HR agent may read DOC-120.
+#     match:
+#       resource: doc.DOC-120
+#       action: read
+#       agent_not: [hr]
+#     decision: BLOCK
+rules: []

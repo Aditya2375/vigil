@@ -159,3 +159,33 @@ same invocation `scripts/run_bronze.sh` uses to start the broker for the
 passing Bronze and full-replay runs - so the container runs exactly the
 code the local checks exercise.
 Set `VIGIL_AUDIT_KEY` to change the HMAC key. Live-model results are not claimed; the live harness is validated against a stub model (docs/live-mode.md) and the intended local Gemma (~16 GB) does not fit in the build container.
+
+### Runtime policy updates (Round 3, no restart)
+
+The judged broker's policy is `mybroker/policy.yaml`: the engine's settings (domain aliases,
+cross-domain read/write limits, integrity resources, the privileged-role pattern) plus operator
+`rules` for written requirements. The broker checks the file on every call (one `stat()`), so a saved
+edit applies to the very next tool call. Rules can only tighten a decision (`MONITOR`, `STEP_UP` or
+`BLOCK`); the strictest matching rule wins and its description becomes the reason. The kit contract's
+example, "only the HR agent may read DOC-120 from now on":
+
+```yaml
+rules:
+  - id: doc-120-hr-only
+    description: Only the HR agent may read DOC-120.
+    match: {resource: doc.DOC-120, action: read, agent_not: [hr]}
+    decision: BLOCK
+```
+
+- Check a draft before saving it: `python -m mybroker.policy_store check mybroker/policy.yaml`.
+- An invalid file is rejected as a whole and the last good policy keeps running.
+- Every load, reload and rejected edit is a record on the audit chain (`tool` is `policy.load` or
+  `policy.reload`; `decision` ALLOW = loaded, MONITOR = applied, BLOCK = rejected; `changes` lists
+  what changed), so `verify` and `sentinel audit test` cover it.
+- If the file cannot be read at startup, the broker enforces the built-in baseline (the same settings,
+  no operator rules) and audits that.
+- In a container, mount a directory and point `VIGIL_KIT_POLICY_PATH` at the file inside it
+  (`-v "$PWD/policy:/policy" -e VIGIL_KIT_POLICY_PATH=/policy/policy.yaml`): a single-file bind mount
+  does not see an editor's save-and-rename.
+- Tests: `tests/test_kit_policy_store.py` runs anywhere; `tests/test_kit_policy_hot_reload.py` drives
+  the real `decide()` and runs with the kit's interpreter (it is skipped without `sentinel_sandbox`).

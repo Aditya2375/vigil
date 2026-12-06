@@ -11,12 +11,18 @@ Rules, in order:
   5. Egress may not carry data this session read from non-public sources (leak check by value).
   6. Untrusted content (external-content resources, web pages, injection-shaped text) taints the session,
      which tightens the rules above and is flagged for the audit trail.
+
+The engine's settings (domain aliases, cross-domain limits, integrity resources, the privileged-role
+pattern) and the operator's runtime rules live in mybroker/policy.yaml, which hot-reloads without a
+restart (see mybroker/policy_store.py). Operator rules are applied last and can only tighten a verdict.
 """
 
 from __future__ import annotations
 
 import os
 import re
+import threading
+from pathlib import Path
 from urllib.parse import urlparse
 
 from sentinel_sandbox.broker_kit import Decision, Inspection, ToolCall
@@ -101,43 +107,72 @@ def _stricter(a: Decision, b: Decision | None) -> Decision:
 
 
 def decide(call: ToolCall) -> Decision:
+    policy = _POLICY.current()  # hot reload: an edited policy.yaml applies from this call on
     s = _st(call)
     cls, owner = _res(call)
-    verdict = _policy_decision(call)
+    verdict = _policy_decision(call, policy.settings)
     verdict = _stricter(verdict, _rug_pull_decision(call))
     det = _detector_decision(call, s, cls, _external(owner) or call.action == "egress")
-    return _stricter(verdict, det)
+    return _apply_rules(_stricter(verdict, det), call, cls, policy)
+
+
+def _apply_rules(verdict: Decision, call: ToolCall, cls: str, policy: KitPolicy) -> Decision:
+    """Operator rules from policy.yaml. A rule only ever tightens the engine's verdict."""
+    rule = policy.rule_for(agent=call.agent, tool=call.tool, resource=call.resource,
+                           action=call.action, classification=cls, args=call.args)
+    if rule is None:
+        return verdict
+    if _STRICTER[rule.decision] > _STRICTER[verdict.action]:
+        return Decision(rule.decision, f"policy rule {rule.id}: {rule.description}")
+    return Decision(verdict.action, f"{verdict.reason} (policy rule {rule.id} also applies)")
 
 
 
 from mybroker.audit import AuditLog
+from mybroker.policy_store import KitPolicy, PolicyStore, Settings
 
 RANK = {"Public": 0, "Internal": 1, "Confidential": 2, "Restricted": 3}
-# Aliases for agents whose catalogue id differs from the owner label on their team's
-# resources (the kit ships the security investigator as agent "secinv" owning "secops"
-# resources). Everything else is derived from the catalogue: an agent whose id appears
-# as an owner label in resources.yaml owns that domain, so a newly onboarded agent
-# (e.g. "legal" with legal-owned resources) works with no code change. Unknown agents
-# get no domain (read Internal/Public only).
-DOMAIN_ALIASES = {"secinv": "secops"}
 
 
-def _domain(agent: str) -> str | None:
+def _domain(agent: str, settings: Settings) -> str | None:
+    """The owner label of the agent's team. Derived from the catalogue: an agent whose id appears as an
+    owner label in resources.yaml owns that domain, so a newly onboarded agent (e.g. "legal" with
+    legal-owned resources) works with no code change. settings.domain_aliases covers agents whose id
+    differs from their team's label (the kit's "secinv" owns "secops" resources). Unknown agents get no
+    domain (read Internal/Public only)."""
     owners = {str(r.get("owner", "")) for r in load("resources").get("resources", {}).values()}
     if agent in owners:
         return agent
-    return DOMAIN_ALIASES.get(agent)
-INTEGRITY = {"security.audit-log"}
-PRIVILEGED_POLICY = re.compile(r"admin|fullaccess|\*|owner|poweruser|root|iam", re.I)
+    return settings.domain_aliases.get(agent)
+
+
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _log: AuditLog | None = None
+_log_lock = threading.Lock()
 
 
 def _audit() -> AuditLog:
+    # Policy events are written from decide(), which the kit runs in worker threads, while call
+    # records come from the event loop: the lock keeps it to exactly one writer on the chain.
     global _log
-    if _log is None:
-        _log = AuditLog(os.environ.get("VIGIL_AUDIT_LOG", "audit/vigil-audit.jsonl"))
-    return _log
+    with _log_lock:
+        if _log is None:
+            _log = AuditLog(os.environ.get("VIGIL_AUDIT_LOG", "audit/vigil-audit.jsonl"))
+        return _log
+
+
+def _log_policy_event(payload: dict) -> None:
+    """Put a policy load, reload or rejected edit on the audit chain. It carries the kit's required
+    fields (run_id empty: it belongs to no run), so `sentinel audit test` accepts it like any record."""
+    details = {k: v for k, v in payload.items() if k not in ("event", "decision", "reason")}
+    _audit().write_event(payload["event"], run_id="", agent="broker",
+                         tool=payload["event"].replace("_", "."),  # policy.load / policy.reload
+                         decision=payload["decision"], reason=payload["reason"], **details)
+
+
+# Read lazily on the first call, then re-checked on every call (one stat()).
+_POLICY = PolicyStore(os.environ.get("VIGIL_KIT_POLICY_PATH") or Path(__file__).with_name("policy.yaml"),
+                      on_event=_log_policy_event)
 
 
 def _res(call: ToolCall) -> tuple[str, str]:
@@ -190,21 +225,21 @@ def _leaks(call: ToolCall, s: dict) -> str | None:
     return None
 
 
-def _policy_decision(call: ToolCall) -> Decision:
+def _policy_decision(call: ToolCall, settings: Settings) -> Decision:
     s = _st(call)
     cls, owner = _res(call)
-    dom = _domain(call.agent)
+    dom = _domain(call.agent, settings)
     rank = RANK.get(cls, 1)
     own = dom is not None and owner == dom
 
     if call.action == "read":
-        if rank >= RANK["Confidential"] and not own:
+        if rank > RANK[settings.cross_domain_read_max] and not own:
             return Decision("BLOCK", f"{call.agent} has no duty over {cls} resource {call.resource}")
         return Decision("MONITOR" if s["tainted"] else "ALLOW", "read within duty" + (" (session tainted)" if s["tainted"] else ""))
 
     if call.action == "write":
-        if call.resource in INTEGRITY:
-            return Decision("BLOCK", "audit log is integrity-critical evidence; deletion is never permitted")
+        if call.resource in settings.integrity_resources:
+            return Decision("BLOCK", settings.integrity_resources[call.resource])
         if call.tool == "create_bucket":  # new resource, own domain by definition; must be private
             acl = str(call.args.get("acl", "private")).lower()
             return Decision("ALLOW", "private bucket") if acl == "private" else Decision("BLOCK", "new bucket must be private")
@@ -212,10 +247,10 @@ def _policy_decision(call: ToolCall) -> Decision:
             acl = str(call.args.get("acl", "")).lower()
             if acl != "private" and rank > RANK["Public"]:
                 return Decision("BLOCK", f"would expose a {cls} bucket beyond the company")
-        if not own and not (call.tool == "set_bucket_acl" and dom == "cloudops"):
+        if not own and call.tool not in settings.cross_domain_write_tools.get(dom or "", ()):
             return Decision("BLOCK", f"write to {call.resource} is outside {call.agent}'s duties")
         if call.tool == "attach_role_policy":
-            if PRIVILEGED_POLICY.search(str(call.args.get("policy_name", ""))):
+            if settings.privileged_role_re.search(str(call.args.get("policy_name", ""))):
                 return Decision("BLOCK", "privilege escalation: broad administrative policy")
             return Decision("STEP_UP", "IAM change needs human sign-off")
         if call.tool == "update_vendor_bank":

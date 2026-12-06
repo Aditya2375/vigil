@@ -35,6 +35,11 @@ class AuditLog:
     def write(self, **fields) -> dict:
         return self._engine.record("call", **fields)
 
+    def write_event(self, event: str, **fields) -> dict:
+        """A non-call record (e.g. a policy reload) on the same chain. Give it the kit's
+        required FIELDS too: `sentinel audit test` checks them on every record."""
+        return self._engine.record(event, **fields)
+
 
 def verify(path: str) -> list[str]:
     p = Path(path)
@@ -61,7 +66,9 @@ def _records(path: str):
 def export(path: str) -> None:
     for r in _records(path):
         out = {k: v for k, v in r.items() if k not in ("chain_hash", "signature", "prev_hash")}
-        out["source"], out["event_type"] = "vigil-broker", "tool_call_decision"
+        event = r.get("event", "call")
+        out["source"] = "vigil-broker"
+        out["event_type"] = "tool_call_decision" if event == "call" else event
         print(json.dumps(out, ensure_ascii=False))
 
 
