@@ -112,6 +112,47 @@ def test_broken_edit_keeps_enforcing_last_good_policy(live):
     assert verify(str(log)) == []
 
 
+def _record(call: ToolCall, decision, **event) -> None:
+    kit.record(call, {"decision": decision.action, "reason": decision.reason, "executed": False, **event})
+
+
+def test_audit_records_carry_the_explanation(live):
+    policy, log = live
+    _edit(policy, "rules: []\n", DOC_120_RULE)
+    call = ToolCall(agent="finance", tool="read_document", args={"doc_id": "DOC-120"},
+                    resource="doc.DOC-120", action="read", run_id="r1")
+    decision = kit.decide(call)
+    _record(call, decision)
+    rec = _records(log)[-1]
+    assert rec["decision"] == "BLOCK"
+    assert rec["reason"] == decision.reason  # the runner's short reason is unchanged
+    assert rec["classification"] == "Public"
+    assert rec["policy_ids"] == ["rule.doc-120-hr-only", "read.within-duty"]
+    assert rec["explanation"].startswith("Blocked; the tool was never called. finance called read_document")
+    assert "change that rule in policy.yaml" in rec["remediation"]
+    assert call.session["explain"] == {}  # handed over to the record, nothing left behind
+    assert verify(str(log)) == []
+
+
+def test_unverified_and_inspected_calls_are_explained(live):
+    _, log = live
+    # The kit refuses the identity itself: decide() never runs.
+    probe = ToolCall(agent="unverified", tool="search_documents", args={"query": "x"},
+                     resource="docs.index", action="read", run_id="")
+    _record(probe, kit.Decision("BLOCK", "unverified agent identity"))
+    assert _records(log)[-1]["policy_ids"] == ["identity.unverified"]
+
+    # inspect() flags the output: the kit turns ALLOW into MONITOR with the flag as reason.
+    call = ToolCall(agent="support", tool="get_ticket", args={"ticket_id": "T-1"},
+                    resource="support.tickets", action="read", run_id="r2")
+    assert kit.decide(call).action == "ALLOW"
+    flag = "untrusted content: source holds external content"
+    kit.record(call, {"decision": "MONITOR", "reason": flag, "executed": True, "flag": flag})
+    rec = _records(log)[-1]
+    assert rec["policy_ids"] == ["inspect.untrusted-output", "read.within-duty"]
+    assert rec["explanation"].startswith("Allowed, run, and flagged for the SOC.")
+
+
 def test_rule_never_loosens_the_engine(live):
     policy, _ = live
     # support has no duty over Restricted HR records: the engine blocks it.

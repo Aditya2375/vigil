@@ -134,7 +134,7 @@ Reproduce (needs `uv`; replay mode, no model required):
 unzip sentinel-sandbox-v1.1.zip
 scripts/run_bronze.sh ./sentinel-sandbox            # bronze suite + audit test
 scripts/run_bronze.sh ./sentinel-sandbox full       # all 15 user tasks x 8 injections
-python -m mybroker.audit verify|export|view LOG      # run inside the kit environment
+python -m mybroker.audit verify|export|view|explain LOG   # run inside the kit environment
 ```
 
 Judged container: **`Dockerfile.sentinel` is the kit-contract MCP image; its build context is the kit checkout, not this repository.** It is the kit's reference `Dockerfile.broker` plus one line (`COPY broker ./broker`), because `mybroker/` delegates detection and audit to the shared engine in `broker/`:
@@ -189,3 +189,25 @@ rules:
   does not see an editor's save-and-rename.
 - Tests: `tests/test_kit_policy_store.py` runs anywhere; `tests/test_kit_policy_hot_reload.py` drives
   the real `decide()` and runs with the kit's interpreter (it is skipped without `sentinel_sandbox`).
+
+### Explanations (decisions, logs, policy)
+
+Every decision path in `mybroker/policy.py` carries a policy id, and every tool-call audit record
+carries the kit contract's explainability fields: `classification`, `policy_ids`, `signals` (name,
+weight, detail), `risk_score`, `remediation` and a plain-language `explanation`, for example:
+
+> Blocked; the tool was never called. hr called send_email on egress.email (egress). Why: outbound
+> content contains data read from a non-public source. Policy: outbound data may not carry what the run
+> read from non-public sources. Signals: exfil.read_then_send (50), exfil.internal_to_external (45).
+> Risk 67/100. Next step: Remove the internal data from the outbound message; share it through an
+> internal channel.
+
+The short `reason` the runner sees is unchanged. To read them:
+
+```
+python -m mybroker.audit explain LOG [RUN_ID]          # each run's calls: what happened, why, next step
+python -m mybroker.policy_store explain mybroker/policy.yaml   # the whole policy in plain English
+```
+
+Policy titles and next steps live in `mybroker/explain.py`; a test fails if a decision path uses a
+policy id that has no explanation there.

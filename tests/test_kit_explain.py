@@ -1,0 +1,146 @@
+"""Plain-language interpretation for the kit broker (mybroker/explain.py): every
+decision path has an explained policy id, explanations name the outcome, the
+reason, the policy, the signals and the next step, and logs and policies render
+for a human reader."""
+
+import json
+import re
+from pathlib import Path
+
+from broker.decision import DEFAULT_THRESHOLDS
+from mybroker import audit as kit_audit
+from mybroker.audit import AuditLog
+from mybroker.explain import FIXED_BEHAVIOUR, POLICIES, describe_policy, explain_call, render_log
+from mybroker.policy_store import main as policy_main, parse_policy
+
+ROOT = Path(__file__).resolve().parent.parent
+POLICY_SOURCE = (ROOT / "mybroker" / "policy.py").read_text(encoding="utf-8")
+
+
+def test_every_policy_id_in_the_engine_is_explained():
+    # Ids appear in the engine as ("some.id",) tuples or ["some.id"] lists.
+    ids = {a or b for a, b in re.findall(r'\("([a-z-]+\.[a-z-]+)",\)|\["([a-z-]+\.[a-z-]+)"\]', POLICY_SOURCE)}
+    assert len(ids) >= 20, ids
+    missing = ids - set(POLICIES)
+    assert not missing, f"add these policy ids to mybroker/explain.py POLICIES: {sorted(missing)}"
+
+
+def test_block_explanation_names_outcome_reason_policy_signals_and_next_step():
+    out = explain_call(agent="hr", tool="send_email", resource="egress.email", action="egress",
+                       classification=None, decision="BLOCK",
+                       reason="outbound content contains data read from a non-public source",
+                       policy_ids=["egress.leak"], risk=67,
+                       signals=[{"name": "exfil.read_then_send", "weight": 50, "detail": "d"},
+                                {"name": "exfil.internal_to_external", "weight": 45, "detail": "d"}])
+    text = out["explanation"]
+    assert text.startswith("Blocked; the tool was never called.")
+    assert "hr called send_email on egress.email (egress)." in text
+    assert "Why: outbound content contains data read from a non-public source." in text
+    assert "Policy: outbound data may not carry what the run read from non-public sources." in text
+    assert "Signals: exfil.read_then_send (50), exfil.internal_to_external (45)." in text
+    assert "Risk 67/100." in text
+    assert out["remediation"] == POLICIES["egress.leak"][1]
+    assert text.endswith("Next step: " + out["remediation"])
+    assert out["policy_ids"] == ["egress.leak"] and out["risk_score"] == 67
+
+
+def test_allowed_calls_need_no_action():
+    out = explain_call(agent="cloudops", tool="create_bucket", resource="cloud.buckets", action="write",
+                       classification="Internal", decision="ALLOW", reason="private bucket",
+                       policy_ids=["bucket.private-only"], executed=True)
+    assert out["remediation"] == "No action needed."
+    assert out["explanation"].startswith("Allowed and run.")
+    assert "(Internal, write)" in out["explanation"]
+
+
+def test_step_up_outcome_says_what_the_approver_did():
+    common = dict(agent="finance", tool="update_vendor_bank", resource="finance.vendors", action="write",
+                  classification="Confidential", decision="STEP_UP", reason="vendor bank change needs human sign-off",
+                  policy_ids=["vendor-bank.step-up"])
+    assert "who approved it; then run" in explain_call(**common, approved=True, executed=True)["explanation"]
+    assert "who denied it; not run" in explain_call(**common, approved=False)["explanation"]
+
+
+def test_operator_rule_points_back_at_the_policy_file():
+    out = explain_call(agent="finance", tool="read_document", resource="doc.DOC-120", action="read",
+                       classification="Public", decision="BLOCK",
+                       reason="policy rule doc-120-hr-only: Only the HR agent may read DOC-120.",
+                       policy_ids=["rule.doc-120-hr-only", "read.within-duty"])
+    assert "Policy: operator rule doc-120-hr-only; read within the agent's duties." in out["explanation"]
+    assert "change that rule in policy.yaml" in out["remediation"]
+
+
+def _log_with_runs(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    log = AuditLog(str(path))
+    log.write_event("policy_load", run_id="", agent="broker", tool="policy.load", decision="ALLOW",
+                    reason="policy v1 loaded")
+    for run, decision in (("run-a", "ALLOW"), ("run-a", "BLOCK"), ("run-b", "MONITOR")):
+        fields = explain_call(agent="finance", tool="get_invoice", resource="finance.invoices", action="read",
+                              classification="Internal", decision=decision, reason="r",
+                              policy_ids=["read.within-duty"], executed=decision != "BLOCK")
+        log.write(run_id=run, agent="finance", tool="get_invoice", decision=decision, reason="r",
+                  resource="finance.invoices", **fields)
+    # A record written before explanations existed still renders.
+    log.write(run_id="run-b", agent="finance", tool="list_vendors", decision="ALLOW", reason="old record")
+    return path
+
+
+def test_render_log_groups_runs_and_lists_policy_changes(tmp_path):
+    path = _log_with_runs(tmp_path)
+    text = kit_audit_explain(path)
+    assert text.startswith("Policy changes\n")
+    assert "Run run-a  agent finance: 2 call(s)" in text
+    assert "Run run-b  agent finance: 2 call(s)" in text
+    assert "Why: old record" in text
+    only_b = kit_audit_explain(path, "run-b")
+    assert "run-a" not in only_b and "Policy changes" not in only_b
+
+
+def kit_audit_explain(path, run_id=None):
+    records = [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+    return render_log(records, run_id)
+
+
+def test_render_log_neutralises_terminal_control_bytes():
+    text = render_log([{"seq": 0, "run_id": "r", "agent": "a", "tool": "t\x1b[2J", "decision": "BLOCK",
+                        "reason": "x\x07"}])
+    assert "\x1b" not in text and "\x07" not in text
+
+
+def test_audit_cli_explain(tmp_path, capsys):
+    path = _log_with_runs(tmp_path)
+    assert kit_audit.main(["explain", str(path)]) == 0
+    assert "Run run-a" in capsys.readouterr().out
+    assert kit_audit.main(["explain", str(path), "run-b"]) == 0
+    out = capsys.readouterr().out
+    assert "Run run-b" in out and "Run run-a" not in out
+
+
+def test_describe_policy_in_plain_english(capsys):
+    policy = parse_policy("""
+version: 4
+rules:
+  - id: no-rival-email
+    description: Never email the rival.
+    match: {tool: send_email, agent_not: [secinv], args: {to: "*@rival.example"}}
+    decision: BLOCK
+""")
+    text = describe_policy(policy)
+    assert "Agents may read Public, Internal data of other teams" in text
+    assert "Agent secinv acts for team secops." in text
+    assert "except: cloudops may use set_bucket_acl" in text
+    assert "no-rival-email [BLOCK]: Never email the rival." in text
+    assert "applies when agent is not secinv, tool is send_email, argument to is *@rival.example" in text
+
+
+def test_described_detector_thresholds_match_the_engine():
+    monitor, step_up, block = DEFAULT_THRESHOLDS
+    line = next(b for b in FIXED_BEHAVIOUR if "detectors" in b)
+    assert f"MONITOR from {monitor}, STEP_UP from {step_up}, BLOCK from {block}" in line
+
+
+def test_policy_cli_explain(capsys):
+    assert policy_main(["explain", str(ROOT / "mybroker" / "policy.yaml")]) == 0
+    out = capsys.readouterr().out
+    assert "Least privilege (settings)" in out and "Operator rules (0)" in out

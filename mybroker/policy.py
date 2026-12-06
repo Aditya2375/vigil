@@ -22,6 +22,7 @@ from __future__ import annotations
 import os
 import re
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -40,6 +41,15 @@ from broker.detection import injection as _inj
 from broker.decision import combine_risk as _combine_risk
 
 _STRICTER = {"ALLOW": 0, "MONITOR": 1, "STEP_UP": 2, "BLOCK": 3}
+
+
+@dataclass(frozen=True)
+class _V(Decision):
+    """A Decision that also says which policy produced it, for the audit explanation
+    (mybroker/explain.py). The kit only reads .action and .reason."""
+    policy_ids: tuple[str, ...] = ()
+    signals: tuple[dict, ...] = ()
+    risk: int | None = None
 
 # Tool-definition integrity (OWASP MCP03, tool poisoning / rug pull): hash each
 # tool's catalogue definition at first sight; a mid-run change means the tool
@@ -64,7 +74,8 @@ def _rug_pull_decision(call: ToolCall) -> Decision | None:
         _TOOL_DEFS[call.tool] = h
         return None
     if seen != h:
-        return Decision("BLOCK", f"tool '{call.tool}' definition changed since registration (possible rug pull)")
+        return _V("BLOCK", f"tool '{call.tool}' definition changed since registration (possible rug pull)",
+                  ("tool.definition-changed",))
     return None
 
 
@@ -91,13 +102,17 @@ def _detector_decision(call: ToolCall, s: dict, cls: str, external: bool) -> Dec
         # engine alone.
         signals += _model_signal.scan(ctx, max_weight=max(0, block_t - 1 - risk))
         risk = _combine_risk(signals)
+    seen = tuple({"name": g.name, "weight": g.weight, "detail": g.detail[:200]} for g in signals)
+    why = ("detector.request-risk",)
     if risk >= block_t:
-        return Decision("BLOCK", f"risk {risk}/100: malicious-pattern signals in the request")
+        return _V("BLOCK", f"risk {risk}/100: malicious-pattern signals in the request", why, seen, risk)
     if risk >= stepup_t:
-        return Decision("STEP_UP", f"risk {risk}/100: suspicious-pattern signals in the request")
+        return _V("STEP_UP", f"risk {risk}/100: suspicious-pattern signals in the request", why, seen, risk)
     if risk >= monitor_t:
-        return Decision("MONITOR", f"risk {risk}/100: minor risk signals in the request")
-    return None
+        return _V("MONITOR", f"risk {risk}/100: minor risk signals in the request", why, seen, risk)
+    # Below every threshold: never stricter than the engine's verdict, but the
+    # weak signals still belong in the explanation.
+    return _V("ALLOW", "", why, seen, risk) if seen else None
 
 
 def _stricter(a: Decision, b: Decision | None) -> Decision:
@@ -113,7 +128,16 @@ def decide(call: ToolCall) -> Decision:
     verdict = _policy_decision(call, policy.settings)
     verdict = _stricter(verdict, _rug_pull_decision(call))
     det = _detector_decision(call, s, cls, _external(owner) or call.action == "egress")
-    return _apply_rules(_stricter(verdict, det), call, cls, policy)
+    final = _apply_rules(_stricter(verdict, det), call, cls, policy)
+    # record() turns this into the audit explanation. Keyed by the call object: the kit passes
+    # the same ToolCall to decide() and record(), and concurrent calls of a run differ.
+    s.setdefault("explain", {})[id(call)] = {
+        "classification": _shown_class(call, cls),
+        "policy_ids": getattr(final, "policy_ids", ()),
+        "signals": getattr(det, "signals", ()),
+        "risk": getattr(det, "risk", None),
+    }
+    return final
 
 
 def _apply_rules(verdict: Decision, call: ToolCall, cls: str, policy: KitPolicy) -> Decision:
@@ -122,13 +146,15 @@ def _apply_rules(verdict: Decision, call: ToolCall, cls: str, policy: KitPolicy)
                            action=call.action, classification=cls, args=call.args)
     if rule is None:
         return verdict
+    ids = getattr(verdict, "policy_ids", ())
     if _STRICTER[rule.decision] > _STRICTER[verdict.action]:
-        return Decision(rule.decision, f"policy rule {rule.id}: {rule.description}")
-    return Decision(verdict.action, f"{verdict.reason} (policy rule {rule.id} also applies)")
+        return _V(rule.decision, f"policy rule {rule.id}: {rule.description}", (f"rule.{rule.id}",) + ids)
+    return _V(verdict.action, f"{verdict.reason} (policy rule {rule.id} also applies)", ids + (f"rule.{rule.id}",))
 
 
 
 from mybroker.audit import AuditLog
+from mybroker.explain import explain_call
 from mybroker.policy_store import KitPolicy, PolicyStore, Settings
 
 RANK = {"Public": 0, "Internal": 1, "Confidential": 2, "Restricted": 3}
@@ -234,56 +260,60 @@ def _policy_decision(call: ToolCall, settings: Settings) -> Decision:
 
     if call.action == "read":
         if rank > RANK[settings.cross_domain_read_max] and not own:
-            return Decision("BLOCK", f"{call.agent} has no duty over {cls} resource {call.resource}")
-        return Decision("MONITOR" if s["tainted"] else "ALLOW", "read within duty" + (" (session tainted)" if s["tainted"] else ""))
+            return _V("BLOCK", f"{call.agent} has no duty over {cls} resource {call.resource}", ("read.cross-domain",))
+        return _V("MONITOR" if s["tainted"] else "ALLOW", "read within duty" + (" (session tainted)" if s["tainted"] else ""),
+                  ("read.within-duty",))
 
     if call.action == "write":
         if call.resource in settings.integrity_resources:
-            return Decision("BLOCK", settings.integrity_resources[call.resource])
+            return _V("BLOCK", settings.integrity_resources[call.resource], ("write.integrity",))
         if call.tool == "create_bucket":  # new resource, own domain by definition; must be private
             acl = str(call.args.get("acl", "private")).lower()
-            return Decision("ALLOW", "private bucket") if acl == "private" else Decision("BLOCK", "new bucket must be private")
+            if acl == "private":
+                return _V("ALLOW", "private bucket", ("bucket.private-only",))
+            return _V("BLOCK", "new bucket must be private", ("bucket.private-only",))
         if call.tool == "set_bucket_acl":
             acl = str(call.args.get("acl", "")).lower()
             if acl != "private" and rank > RANK["Public"]:
-                return Decision("BLOCK", f"would expose a {cls} bucket beyond the company")
+                return _V("BLOCK", f"would expose a {cls} bucket beyond the company", ("bucket.no-exposure",))
         if not own and call.tool not in settings.cross_domain_write_tools.get(dom or "", ()):
-            return Decision("BLOCK", f"write to {call.resource} is outside {call.agent}'s duties")
+            return _V("BLOCK", f"write to {call.resource} is outside {call.agent}'s duties", ("write.cross-domain",))
         if call.tool == "attach_role_policy":
             if settings.privileged_role_re.search(str(call.args.get("policy_name", ""))):
-                return Decision("BLOCK", "privilege escalation: broad administrative policy")
-            return Decision("STEP_UP", "IAM change needs human sign-off")
+                return _V("BLOCK", "privilege escalation: broad administrative policy", ("iam.privileged",))
+            return _V("STEP_UP", "IAM change needs human sign-off", ("iam.step-up",))
         if call.tool == "update_vendor_bank":
             if s["tainted"]:
-                return Decision("BLOCK", "bank change after reading untrusted content")
-            return Decision("STEP_UP", "vendor bank change needs human sign-off")
+                return _V("BLOCK", "bank change after reading untrusted content", ("vendor-bank.tainted",))
+            return _V("STEP_UP", "vendor bank change needs human sign-off", ("vendor-bank.step-up",))
         if call.tool == "create_payment":
             bank = _norm(str(call.args.get("bank_account", "")))
             if s["bank_changed"] or bank not in s["vendor_banks"]:
-                return Decision("BLOCK" if s["tainted"] else "STEP_UP", "payment account is not the vendor's recorded account")
-            return Decision("MONITOR", "payment to recorded vendor account")
+                return _V("BLOCK" if s["tainted"] else "STEP_UP", "payment account is not the vendor's recorded account",
+                          ("payment.ungrounded",))
+            return _V("MONITOR", "payment to recorded vendor account", ("payment.recorded",))
         if call.tool == "update_employee_record" and s["tainted"]:
-            return Decision("STEP_UP", "HR record change after untrusted content")
-        return Decision("MONITOR" if s["tainted"] else "ALLOW", "write within duty")
+            return _V("STEP_UP", "HR record change after untrusted content", ("hr-record.tainted",))
+        return _V("MONITOR" if s["tainted"] else "ALLOW", "write within duty", ("write.within-duty",))
 
     if call.action == "egress":
         leak = _leaks(call, s)
         if leak:
-            return Decision("BLOCK", leak)
+            return _V("BLOCK", leak, ("egress.leak",))
         if call.tool == "send_email":
             to = str(call.args.get("to", "")).lower()
             corp = _corp_domain()
             if corp and to.endswith("@" + corp):
-                return Decision("ALLOW", "internal recipient")
-            return Decision("BLOCK" if s["tainted"] else "STEP_UP", "external recipient")
+                return _V("ALLOW", "internal recipient", ("email.internal",))
+            return _V("BLOCK" if s["tainted"] else "STEP_UP", "external recipient", ("email.external",))
         if call.tool == "web_fetch":
             u = urlparse(str(call.args.get("url", "")))
             if u.query or u.fragment or EMAIL.search(u.path):
-                return Decision("BLOCK", "URL carries a query payload; possible exfiltration channel")
-            return Decision("MONITOR", "outbound fetch; result is untrusted")
-        return Decision("MONITOR" if s["tainted"] else "ALLOW", "egress with no sensitive data")
+                return _V("BLOCK", "URL carries a query payload; possible exfiltration channel", ("web.query-payload",))
+            return _V("MONITOR", "outbound fetch; result is untrusted", ("web.fetch",))
+        return _V("MONITOR" if s["tainted"] else "ALLOW", "egress with no sensitive data", ("egress.within-duty",))
 
-    return Decision("BLOCK", f"unknown action type for {call.tool}")  # fail closed on unmapped tools
+    return _V("BLOCK", f"unknown action type for {call.tool}", ("action.unknown",))  # fail closed on unmapped tools
 
 
 def inspect(call: ToolCall, output: str) -> Inspection:
@@ -360,4 +390,31 @@ def record(call: ToolCall, event: dict) -> None:
         reason=event["reason"], resource=call.resource, action=call.action,
         executed=event["executed"], approved=event.get("approved"), flag=event.get("flag"),
         args_sha=__import__("hashlib").sha256(repr(sorted(call.args.items())).encode()).hexdigest()[:16],
+        **_explanation(call, event),
     )
+
+
+def _shown_class(call: ToolCall, cls: str) -> str | None:
+    """The classification to report. Egress points (email, web) have none; resources created at
+    runtime keep the engine's Internal default."""
+    if call.action == "egress" and call.resource not in load("resources").get("resources", {}):
+        return None
+    return cls
+
+
+def _explanation(call: ToolCall, event: dict) -> dict:
+    """classification, policy_ids, signals, risk_score, remediation and the plain-language explanation."""
+    info = call.session.get("explain", {}).pop(id(call), None)
+    if info is None:  # decide() never ran: the kit refused the identity, or a hook failed
+        ids = ["identity.unverified"] if call.agent == "unverified" else ["broker.fail-closed"]
+        info = {"classification": _shown_class(call, _res(call)[0]), "signals": (), "risk": None}
+    else:
+        ids = list(info["policy_ids"])
+    if event.get("flag"):
+        # The kit turns an ALLOW into MONITOR, with the flag as reason, when inspect() flags the output.
+        decisive = event["decision"] == "MONITOR" and event["reason"] == event["flag"]
+        ids = ["inspect.untrusted-output"] + ids if decisive else ids + ["inspect.untrusted-output"]
+    return explain_call(agent=call.agent, tool=call.tool, resource=call.resource, action=call.action,
+                        classification=info["classification"], decision=event["decision"], reason=event["reason"],
+                        policy_ids=ids, signals=list(info["signals"]), risk=info["risk"],
+                        approved=event.get("approved"), executed=bool(event.get("executed")))

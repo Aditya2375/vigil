@@ -23,6 +23,8 @@ Check a draft before saving it over the live file:
 
     python -m mybroker.policy_store check mybroker/policy.yaml
 
+and read the whole policy in plain English with `... explain mybroker/policy.yaml`.
+
 Only PyYAML is needed here (no sentinel_sandbox import), so this module is unit
 tested in the Vigil repo on its own.
 """
@@ -414,8 +416,8 @@ class PolicyStore:
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    if len(args) != 2 or args[0] != "check":
-        print("usage: python -m mybroker.policy_store check POLICY.yaml", file=sys.stderr)
+    if len(args) != 2 or args[0] not in ("check", "explain"):
+        print("usage: python -m mybroker.policy_store check|explain POLICY.yaml", file=sys.stderr)
         return 2
     path = Path(args[1])
     try:
@@ -423,6 +425,10 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, UnicodeDecodeError, PolicyError) as exc:
         print(f"POLICY: INVALID - {exc}")
         return 1
+    if args[0] == "explain":
+        from mybroker.explain import describe_policy
+        print(describe_policy(policy), end="")
+        return 0
     print(f"POLICY: OK - version {policy.version}, {len(policy.rules)} operator rule(s)")
     for rule in policy.rules:
         print(f"  {rule.decision:<8} {rule.id}: {rule.description}")
