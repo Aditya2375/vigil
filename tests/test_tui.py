@@ -117,15 +117,45 @@ def test_row_text_fits_width_and_aligns_with_header():
         assert len(row) <= width and len(head) <= width
     row = tui.row_text(r, 200)
     head = tui.header_text(200)
-    assert row.index("MONITOR") == head.index("DECISION")
+    assert row.index("o MONITOR") == head.index("DECISION")  # icon + label under the heading
     assert "~" in row  # long tool name is visibly truncated
-    assert row.rstrip().endswith("a,b")
+    assert row.rstrip().endswith("a, b")
+
+
+def test_layout_fills_width_exactly_and_drops_columns_when_narrow():
+    for width in (56, 60, 79, 80, 100, 140, 220):
+        cols = tui.layout(width)
+        used = sum(w for _k, _t, w, _a in cols) + len(cols) - 1
+        assert used == width or (used > width and width < 60), (width, used)
+        keys = [k for k, *_ in cols]
+        assert {"seq", "time", "agent", "tool", "decision", "risk"} <= set(keys)
+    assert "event" not in [k for k, *_ in tui.layout(70)]
+    assert "signals" in [k for k, *_ in tui.layout(140)]
+
+
+def test_unicode_rows_have_the_same_width_as_ascii_rows():
+    r = _rec(7, "BLOCK", risk=83, signals=["exfil_url"])
+    for width in (80, 120, 180):
+        assert len(tui.row_text(r, width, tui.UNICODE)) == len(tui.row_text(r, width, tui.ASCII))
+
+
+def test_risk_bar_and_sparkline():
+    u = tui.UNICODE
+    assert tui.risk_bar(100, 5, u) == "█████"
+    assert tui.risk_bar(0, 5, u) == "     "
+    assert tui.risk_bar(50, 5, u) == "██▌  "      # 2.5 cells: half block
+    assert len(tui.risk_bar(37, 5, u)) == 5
+    assert tui.risk_bar(None, 4, u) == "    "
+    assert tui.risk_bar(60, 5, tui.ASCII) == "###  "
+    assert tui.sparkline([0, 50, 100], 10, u) == "▁▅█"
+    assert tui.sparkline(list(range(100)), 10, u) == tui.sparkline(list(range(90, 100)), 10, u)
+    assert tui.risk_role(80) == "critical" and tui.risk_role(45) == "warning" and tui.risk_role(5) == "good"
 
 
 def test_rendered_text_has_no_control_bytes():
     evil = "\x1b]52;c;cGF5bG9hZA==\x07\x9b2J\nX"
     r = _rec(0, agent=evil, tool=evil, signals=[evil], reason=evil)
-    texts = [tui.row_text(r, 300)] + tui.detail_lines(r, 80)
+    texts = [tui.row_text(r, 300), tui.row_text(r, 300, tui.UNICODE)] + tui.detail_lines(r, 80)
     for t in texts:
         assert not any(ord(ch) < 0x20 or ch in "\x7f\x9b" for ch in t), repr(t)
 
