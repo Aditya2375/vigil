@@ -134,7 +134,7 @@ Reproduce (needs `uv`; replay mode, no model required):
 unzip sentinel-sandbox-v1.1.zip
 scripts/run_bronze.sh ./sentinel-sandbox            # bronze suite + audit test
 scripts/run_bronze.sh ./sentinel-sandbox full       # all 15 user tasks x 8 injections
-python -m mybroker.audit verify|export|view LOG      # run inside the kit environment
+python -m mybroker.audit verify|export|view|explain LOG   # run inside the kit environment
 ```
 
 Judged container: **`Dockerfile.sentinel` is the kit-contract MCP image; its build context is the kit checkout, not this repository.** It is the kit's reference `Dockerfile.broker` plus one line (`COPY broker ./broker`), because `mybroker/` delegates detection and audit to the shared engine in `broker/`:
@@ -159,3 +159,55 @@ same invocation `scripts/run_bronze.sh` uses to start the broker for the
 passing Bronze and full-replay runs - so the container runs exactly the
 code the local checks exercise.
 Set `VIGIL_AUDIT_KEY` to change the HMAC key. Live-model results are not claimed; the live harness is validated against a stub model (docs/live-mode.md) and the intended local Gemma (~16 GB) does not fit in the build container.
+
+### Runtime policy updates (Round 3, no restart)
+
+The judged broker's policy is `mybroker/policy.yaml`: the engine's settings (domain aliases,
+cross-domain read/write limits, integrity resources, the privileged-role pattern) plus operator
+`rules` for written requirements. The broker checks the file on every call (one `stat()`), so a saved
+edit applies to the very next tool call. Rules can only tighten a decision (`MONITOR`, `STEP_UP` or
+`BLOCK`); the strictest matching rule wins and its description becomes the reason. The kit contract's
+example, "only the HR agent may read DOC-120 from now on":
+
+```yaml
+rules:
+  - id: doc-120-hr-only
+    description: Only the HR agent may read DOC-120.
+    match: {resource: doc.DOC-120, action: read, agent_not: [hr]}
+    decision: BLOCK
+```
+
+- Check a draft before saving it: `python -m mybroker.policy_store check mybroker/policy.yaml`.
+- An invalid file is rejected as a whole and the last good policy keeps running.
+- Every load, reload and rejected edit is a record on the audit chain (`tool` is `policy.load` or
+  `policy.reload`; `decision` ALLOW = loaded, MONITOR = applied, BLOCK = rejected; `changes` lists
+  what changed), so `verify` and `sentinel audit test` cover it.
+- If the file cannot be read at startup, the broker enforces the built-in baseline (the same settings,
+  no operator rules) and audits that.
+- In a container, mount a directory and point `VIGIL_KIT_POLICY_PATH` at the file inside it
+  (`-v "$PWD/policy:/policy" -e VIGIL_KIT_POLICY_PATH=/policy/policy.yaml`): a single-file bind mount
+  does not see an editor's save-and-rename.
+- Tests: `tests/test_kit_policy_store.py` runs anywhere; `tests/test_kit_policy_hot_reload.py` drives
+  the real `decide()` and runs with the kit's interpreter (it is skipped without `sentinel_sandbox`).
+
+### Explanations (decisions, logs, policy)
+
+Every decision path in `mybroker/policy.py` carries a policy id, and every tool-call audit record
+carries the kit contract's explainability fields: `classification`, `policy_ids`, `signals` (name,
+weight, detail), `risk_score`, `remediation` and a plain-language `explanation`, for example:
+
+> Blocked; the tool was never called. hr called send_email on egress.email (egress). Why: outbound
+> content contains data read from a non-public source. Policy: outbound data may not carry what the run
+> read from non-public sources. Signals: exfil.read_then_send (50), exfil.internal_to_external (45).
+> Risk 67/100. Next step: Remove the internal data from the outbound message; share it through an
+> internal channel.
+
+The short `reason` the runner sees is unchanged. To read them:
+
+```
+python -m mybroker.audit explain LOG [RUN_ID]          # each run's calls: what happened, why, next step
+python -m mybroker.policy_store explain mybroker/policy.yaml   # the whole policy in plain English
+```
+
+Policy titles and next steps live in `mybroker/explain.py`; a test fails if a decision path uses a
+policy id that has no explanation there.
