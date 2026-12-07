@@ -11,7 +11,7 @@ This single document lists every link and file for the submission.
 | --- | --- |
 | Code repository (MIT) | https://github.com/Aditya2375/vigil |
 | Pinned submission tag | https://github.com/Aditya2375/vigil/tree/submission |
-| Pinned commit SHA | f2bba8bef3082e9ed1654c2187ca5b83b2df974b (the repo tag `submission` points at this commit; this index is recorded in the commit that follows it) |
+| Pinned commit SHA | fcac7fc40926c31d977f3a704bd7fb1972201833 (the repo tag `submission` points at this commit; this index is recorded in the commit that follows it) |
 | Release with demo video asset | https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo |
 | Demonstration video (Drive) | https://drive.google.com/file/d/1lDQupq3uWRGDoj0CQQ0YoPXM2yknYo0S/view |
 | Drive folder (all materials) | https://drive.google.com/drive/folders/186Rxhmgq3vVnGqC1RFoWVo62mHZjdKKd |
