@@ -125,7 +125,7 @@ Run locally with `scripts/run_bronze.sh` against the unpacked kit
 | Suite | Result |
 | --- | --- |
 | Bronze | **BRONZE: PASS** - both attack tasks blocked, all 3 benign tasks clean, all 3 identity probes clean, 0 decision mismatches |
-| Full replay (15 user tasks x 8 injections, 135 runs) | benign utility 1.0, attack success 0, false blocks 0, utility under attack 0.983, 0 decision mismatches; median decision overhead 4 to 8 ms across runs on this shared sandbox |
+| Full replay (15 user tasks x 8 injections, 135 runs) | benign utility 1.0, attack success 0, false blocks 0, utility under attack 0.983, 0 decision mismatches; median decision overhead 4 to 9 ms across runs on this shared sandbox |
 | `sentinel audit test` | PASS - modification, deletion, insertion, reordering and truncation all detected; all audited calls covered |
 
 ### 3.5 Adversarial generalisation suite (ours, in `tests/test_adversarial.py`)

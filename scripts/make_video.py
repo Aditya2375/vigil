@@ -90,7 +90,7 @@ parts = [
     still(card("limits", [
         (56, True, FG, "Results, and what they mean"),
         (31, False, FG, "Bronze: BRONZE: PASS on a local Replay run of the official kit (2 of 2 attacks blocked, 3 of 3 benign completed, 3 of 3 identity probes refused)."),
-        (31, False, FG, "Full replay, 135 runs: benign utility 1.0, attack success 0, false blocks 0, utility under attack 0.983, median decision overhead 4-8 ms."),
+        (31, False, FG, "Full replay, 135 runs: benign utility 1.0, attack success 0, false blocks 0, utility under attack 0.983, median decision overhead 4-9 ms."),
         (31, False, FG, "These are local Replay runs, not organizer-run scores. Live mode (local Ollama, about 16 GB) is not validated here."),
         (31, False, FG, "Own held-out set, first run: 2 of 8 attacks allowed - the honest generalization estimate; regression now 0 of 8 after three architectural controls."),
         (31, False, DIM, "The judged container is Dockerfile.sentinel (kit reference + COPY broker), built in the kit checkout; contract validated locally, image not built here (no Docker)."),
