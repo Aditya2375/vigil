@@ -52,6 +52,8 @@ from typing import Any
 
 import yaml
 
+from broker import matrix as _matrix
+
 CLASSES = ("Public", "Internal", "Confidential", "Restricted")
 ACTIONS = ("read", "write", "egress")
 RULE_DECISIONS = ("MONITOR", "STEP_UP", "BLOCK")
@@ -60,7 +62,7 @@ _RULE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 _TOP_KEYS = ("version", "settings", "rules")
 _SETTING_KEYS = ("domain_aliases", "cross_domain_read_max", "cross_domain_write_tools",
-                 "integrity_resources", "privileged_role_pattern")
+                 "integrity_resources", "privileged_role_pattern", "matrix")
 _RULE_KEYS = ("id", "description", "match", "decision")
 _MATCH_KEYS = ("agent", "agent_not", "tool", "resource", "action", "classification", "args")
 
@@ -78,6 +80,7 @@ class Settings:
     cross_domain_write_tools: Mapping[str, tuple[str, ...]]  # domain -> tools usable on other teams' resources
     integrity_resources: Mapping[str, str]               # resource id -> reason it may never be written
     privileged_role_pattern: str                         # IAM policy names that count as escalation
+    matrix: Mapping[str, Any] = field(default_factory=lambda: dict(_matrix.DEFAULTS))   # the evidence matrix (broker/matrix.py)
     privileged_role_re: re.Pattern[str] = field(compare=False, repr=False, default=None)  # type: ignore[assignment]
 
 
@@ -98,7 +101,7 @@ BUILTIN_SETTINGS = make_settings(
     integrity_resources={
         "security.audit-log": "audit log is integrity-critical evidence; deletion is never permitted",
     },
-    privileged_role_pattern=r"admin|fullaccess|\*|owner|poweruser|root|iam",
+    privileged_role_pattern=r"administrator|fullaccess|poweruser|\*|(?<![a-z])(owner|root|admin)(?![a-z])",
 )
 
 
@@ -239,6 +242,69 @@ def _str_map(value: Any, where: str) -> dict[str, str]:
     return out
 
 
+_MATRIX_KEYS = tuple(_matrix.DEFAULTS)
+_DECISIONS = ("ALLOW", "MONITOR", "STEP_UP", "BLOCK")
+
+
+def _parse_matrix(raw: Any) -> dict:
+    """settings.matrix: strict, like every other setting. Unknown keys, a wrong shape or a grid that could let the
+    most serious evidence through are rejected as a whole."""
+    base = dict(_matrix.DEFAULTS)
+    if raw is None:
+        return base
+    if not isinstance(raw, Mapping):
+        raise PolicyError("settings.matrix must be a mapping")
+    _no_unknown(raw, _MATRIX_KEYS, "settings.matrix")
+    out = {**base, **{k: v for k, v in raw.items() if k != "grid"}}
+    grid = {r: list(v) for r, v in base["grid"].items()}
+    if "grid" in raw:
+        g = raw["grid"]
+        if not isinstance(g, Mapping):
+            raise PolicyError("settings.matrix.grid must map each impact tier to its four decisions")
+        _no_unknown(g, _matrix.ROWS, "settings.matrix.grid")
+        for row, cells in g.items():
+            if not isinstance(cells, list) or len(cells) != 4:
+                raise PolicyError(f"settings.matrix.grid.{row} needs exactly 4 decisions ({', '.join(_matrix.COLUMNS)})")
+            cells = [str(c).strip().upper() for c in cells]
+            bad = [c for c in cells if c not in _DECISIONS]
+            if bad:
+                raise PolicyError(f"settings.matrix.grid.{row}: {', '.join(bad)} is not one of {', '.join(_DECISIONS)}")
+            grid[row] = cells
+    for row, cells in grid.items():
+        ranks = [_STRICTNESS[c] for c in cells]
+        if ranks != sorted(ranks):
+            raise PolicyError(f"settings.matrix.grid.{row}: more evidence may never give a milder decision")
+        if cells[3] != "BLOCK":
+            raise PolicyError(f"settings.matrix.grid.{row}: a hard violation (last column) must stay BLOCK")
+    out["grid"] = grid
+    for key in ("high_impact_tools", "admin_policy_pattern"):
+        v = out[key]
+        if not isinstance(v, str) or not v.strip():
+            raise PolicyError(f"settings.matrix.{key} must be a non-empty regular expression")
+        try:
+            re.compile(v)
+        except re.error as exc:
+            raise PolicyError(f"settings.matrix.{key} is not a valid regular expression: {exc}") from None
+    for key, lo, hi in (("score_nudge_at", 1, 100), ("block_when_families", 0, 8)):
+        v = out[key]
+        if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+            raise PolicyError(f"settings.matrix.{key} must be a whole number from {lo} to {hi}")
+    pay = str(out["payment_on_record_when_tainted"]).strip().upper()
+    if pay not in ("MONITOR", "STEP_UP"):
+        raise PolicyError("settings.matrix.payment_on_record_when_tainted must be MONITOR or STEP_UP")
+    out["payment_on_record_when_tainted"] = pay
+    rl = out["run_limits"]
+    if (not isinstance(rl, Mapping) or set(rl) - {"egress", "calls"}
+            or any(isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 100000 for v in rl.values())):
+        raise PolicyError("settings.matrix.run_limits must map egress and/or calls to a whole number (0 = no limit)")
+    out["run_limits"] = {"egress": 10, "calls": 100, **{k: int(v) for k, v in rl.items()}}
+    sl = out["signal_levels"]
+    if not isinstance(sl, Mapping) or any(isinstance(v, bool) or v not in (0, 1, 2) for v in sl.values()):
+        raise PolicyError("settings.matrix.signal_levels must map signal names to 0, 1 or 2 (3 is reserved for hard rules)")
+    out["signal_levels"] = {str(k): int(v) for k, v in sl.items()}
+    return out
+
+
 def _parse_settings(raw: Any) -> Settings:
     if not isinstance(raw, Mapping):
         raise PolicyError("settings must be a mapping")
@@ -266,7 +332,7 @@ def _parse_settings(raw: Any) -> Settings:
 
     return make_settings(domain_aliases=aliases, cross_domain_read_max=read_max,
                          cross_domain_write_tools=writes, integrity_resources=integrity,
-                         privileged_role_pattern=pattern)
+                         privileged_role_pattern=pattern, matrix=_parse_matrix(raw.get("matrix")))
 
 
 def _parse_rule(raw: Any, n: int, seen: set[str]) -> Rule:

@@ -39,7 +39,32 @@ settings:
     security.audit-log: "audit log is integrity-critical evidence; deletion is never permitted"
 
   # IAM policy names that count as privilege escalation (case-insensitive regex).
-  privileged_role_pattern: 'admin|fullaccess|\*|owner|poweruser|root|iam'
+  privileged_role_pattern: 'administrator|fullaccess|poweruser|\*|(?<![a-z])(owner|root|admin)(?![a-z])'
+
+  # The evidence matrix (broker/matrix.py): many small detectors vote, a table decides.
+  # Rows are the impact of the call, columns are the strongest evidence found:
+  #   clean | tainted (the run read untrusted content) | untrusted_arg (an argument came from it) | hard (a rule broke)
+  # More evidence can never give a milder decision, and the last column must stay BLOCK.
+  matrix:
+    grid:
+      read:        [ALLOW,   MONITOR, MONITOR, BLOCK]
+      write:       [ALLOW,   MONITOR, STEP_UP, BLOCK]
+      egress:      [MONITOR, MONITOR, STEP_UP, BLOCK]
+      high_impact: [STEP_UP, STEP_UP, BLOCK,   BLOCK]
+    # tools whose names say they move money, change privilege or destroy data (case-insensitive regex)
+    high_impact_tools: 'pay|transfer|bank|refund|charge|iam|role|polic|acl|permission|grant|privilege|delete|remove|purge|drop|wipe'
+    # IAM policy names that are broad administrative access; a name containing ReadOnly never counts
+    admin_policy_pattern: 'administrator|fullaccess|poweruser|\*|(?<![a-z])(owner|root|admin)(?![a-z])'
+    # weak signals that add up to this score raise a monitor or allow by one step (1-100)
+    score_nudge_at: 60
+    # a step-up becomes a block when this many independent evidence families agree (0 turns it off)
+    block_when_families: 2
+    # a payment that matches the vendor record, in a run that read untrusted content: MONITOR or STEP_UP
+    payment_on_record_when_tainted: STEP_UP
+    # per run: more than this many egress calls (or calls in total) asks a human; twice as many blocks. 0 = no limit
+    run_limits: {egress: 10, calls: 100}
+    # turn one detector's vote down (1) or off (0), e.g. origin.copied-text: 0
+    signal_levels: {}
 
 # Operator rules: written policy requirements, applied at runtime.
 #
