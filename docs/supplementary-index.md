@@ -11,7 +11,7 @@ This single document lists every link and file for the submission.
   `https://github.com/Aditya2375/vigil`
 - **Pinned submission tag**
   `https://github.com/Aditya2375/vigil/tree/submission`
-- **Pinned commit SHA**: `fcac7fc40926c31d977f3a704bd7fb1972201833`
+- **Pinned commit SHA**: `f923dae432349e1e59b73fe361d5393026ed6047`
   (the repo tag `submission` points at this commit; this index is recorded in the commit that follows it)
 - **Release with demo video asset**
   `https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo`
