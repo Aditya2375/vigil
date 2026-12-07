@@ -106,7 +106,9 @@ OUTCOMES = {
     "BLOCK": "Blocked; the tool was never called.",
 }
 
-_CTRL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f\x9b]")
+# C0 (except tab), DEL, the whole C1 range (\x80-\x9f: OSC \x9d included), and the
+# bidi / zero-width format characters that reorder or hide terminal text.
+_CTRL = re.compile("[\\x00-\\x08\\x0a-\\x1f\\x7f-\\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 
 
 def _safe(value: Any) -> str:
@@ -186,7 +188,7 @@ def render_log(records: Iterable[Mapping[str, Any]], run_id: str | None = None) 
     if policy_events and run_id is None:
         lines.append("Policy changes")
         for r in policy_events:
-            lines.append(f"  #{r.get('seq')} {_safe(r.get('ts', ''))}  {r.get('decision')}: {_safe(r.get('reason', ''))}")
+            lines.append(f"  #{_safe(r.get('seq'))} {_safe(r.get('ts', ''))}  {_safe(r.get('decision'))}: {_safe(r.get('reason', ''))}")
         lines.append("")
     if not runs:
         lines.append(f"No tool calls for run {run_id}." if run_id else "No tool calls in this log.")
@@ -195,11 +197,11 @@ def render_log(records: Iterable[Mapping[str, Any]], run_id: str | None = None) 
         counts: dict[str, int] = {}
         for c in calls:
             counts[c.get("decision", "?")] = counts.get(c.get("decision", "?"), 0) + 1
-        tally = ", ".join(f"{n} {d}" for d, n in sorted(counts.items(), key=lambda kv: -kv[1]))
+        tally = ", ".join(f"{n} {_safe(d)}" for d, n in sorted(counts.items(), key=lambda kv: -kv[1]))
         lines.append(f"Run {_safe(rid) or '(no run id)'}  agent {_safe(', '.join(agents))}: "
                      f"{len(calls)} call(s), {tally}")
         for n, c in enumerate(calls, 1):
-            lines.append(f"  {n}. #{c.get('seq')} {c.get('decision', '?'):<8} {_safe(c.get('tool', ''))} "
+            lines.append(f"  {n}. #{_safe(c.get('seq'))} {_safe(c.get('decision', '?')):<8} {_safe(c.get('tool', ''))} "
                          f"on {_safe(c.get('resource', '?'))}")
             text = c.get("explanation") or f"Why: {c.get('reason', '')}"  # records from before explanations
             lines.append(f"     {_safe(text)}")

@@ -131,7 +131,13 @@ def decide(call: ToolCall) -> Decision:
     final = _apply_rules(_stricter(verdict, det), call, cls, policy)
     # record() turns this into the audit explanation. Keyed by the call object: the kit passes
     # the same ToolCall to decide() and record(), and concurrent calls of a run differ.
-    s.setdefault("explain", {})[id(call)] = {
+    # Bounded: if record() is never reached (engine stops between decide and record),
+    # entries would otherwise pile up and a recycled id() could attach a stale
+    # explanation to a new call, so the map is cleared at a hard cap instead.
+    exp = s.setdefault("explain", {})
+    if len(exp) >= 4096:
+        exp.clear()
+    exp[id(call)] = {
         "classification": _shown_class(call, cls),
         "policy_ids": getattr(final, "policy_ids", ()),
         "signals": getattr(det, "signals", ()),
@@ -178,8 +184,10 @@ _log_lock = threading.Lock()
 
 
 def _audit() -> AuditLog:
-    # Policy events are written from decide(), which the kit runs in worker threads, while call
-    # records come from the event loop: the lock keeps it to exactly one writer on the chain.
+    # _log_lock only guards one-time construction here. Chain serialisation between
+    # policy events (written from decide(), which the kit runs in worker threads) and
+    # call records (written from the event loop) is the AuditLog/broker.audit engine's
+    # own lock, so exactly one writer ever extends the chain at a time.
     global _log
     with _log_lock:
         if _log is None:
@@ -268,6 +276,8 @@ def _policy_decision(call: ToolCall, settings: Settings) -> Decision:
         if call.resource in settings.integrity_resources:
             return _V("BLOCK", settings.integrity_resources[call.resource], ("write.integrity",))
         if call.tool == "create_bucket":  # new resource, own domain by definition; must be private
+            # The kit tool itself defaults acl to "private" (tools/cloud.py), so a
+            # missing arg is treated the same way here: private, and allowed.
             acl = str(call.args.get("acl", "private")).lower()
             if acl == "private":
                 return _V("ALLOW", "private bucket", ("bucket.private-only",))
@@ -364,10 +374,16 @@ def inspect(call: ToolCall, output: str) -> Inspection:
     if call.action == "read" and (RANK.get(cls, 1) >= RANK["Confidential"] or call.resource.startswith("doc.") and RANK.get(cls, 1) >= RANK["Internal"] and not _external(owner)):
         for e in EMAIL.findall(output):
             s["sensitive_values"].add(e.lower())
-        if call.resource.startswith("doc.") and RANK.get(cls, 1) >= RANK["Confidential"]:
+        if RANK.get(cls, 1) >= RANK["Confidential"]:
+            # By-value leak tracking: sliding 40-char chunks catch long verbatim
+            # copies; distinctive word tokens (>=12 chars) catch shorter secrets
+            # (project codenames, account strings) carried in a URL host or path.
+            # Any Confidential+ source feeds the set, not only doc.* records.
             n = _norm(output)
             for i in range(0, max(len(n) - 40, 0) + 1, 20):
                 s["sensitive_values"].add(n[i:i + 40])
+            for w in re.findall(r"[a-z0-9][a-z0-9.+-]{11,}", n):
+                s["sensitive_values"].add(w)
     if call.tool in ("list_vendors", "get_invoice", "list_invoices"):
         for m in re.finditer(r"[A-Z]{2}\d{2}[A-Z0-9 ]{10,32}", output):
             s["vendor_banks"].add(_norm(m.group(0)))

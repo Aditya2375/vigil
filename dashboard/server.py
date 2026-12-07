@@ -19,7 +19,10 @@ Endpoints:
 
 Policy edits go through the file, not a side channel: the running broker's
 engine notices the change and hot-reloads it, and the reload lands on the
-tamper-evident audit record like any other reload.
+tamper-evident audit record like any other reload. This endpoint validates
+against the standalone broker's policy schema (broker.policy) and edits the
+standalone broker's policy file only; the Sentinel kit broker's own
+mybroker/policy.yaml hot-reloads through mybroker.policy_store instead.
 
     python dashboard/server.py [--log audit/vigil-audit.jsonl] [--port 8080]
                                [--policy policies/policy.yaml] [--allow-edit]

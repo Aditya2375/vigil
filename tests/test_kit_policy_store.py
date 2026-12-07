@@ -303,3 +303,45 @@ def test_args_no_match_clean_or_missing():
                             args={"to": "team@acmeglobal.example"})
     assert not rule.matches(agent="hr", tool="send_email", resource="egress.email",
                             action="egress", classification="Public", args={})
+
+
+def test_same_size_edit_with_reset_mtime_still_reloads(tmp_path):
+    # Reviewer item 10: an (mtime, size) stamp misses a same-size edit whose
+    # mtime was preserved or reset; the store must compare content hashes.
+    path = tmp_path / "policy.yaml"
+    _write(path, "version: 1\n")
+    store, events = _store(path)
+    assert store.current().version == 1
+    st = path.stat()
+    # Same length as "version: 2\n" is impossible for a version bump, so swap
+    # content with an equal-length payload instead: comment text changes.
+    path.write_text("version: 1\n# aa\n", encoding="utf-8")
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))  # reset mtime, same size? no: size differs
+    # Force the exact reviewer scenario: equal size, old mtime.
+    path.write_text("version: 9\n", encoding="utf-8")  # same size as "version: 1\n"
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert store.current().version == 9
+    assert events[-1]["event"] == "policy_reload"
+
+
+def test_audit_hook_failure_refuses_the_edit(tmp_path):
+    # Reviewer item 11: an edit that cannot be put on the audit chain must not
+    # take effect; the last audited policy keeps enforcing.
+    path = tmp_path / "policy.yaml"
+    _write(path, "version: 1\n")
+    events: list[dict] = []
+    store = PolicyStore(path, on_event=events.append)
+    assert store.current().version == 1
+
+    def broken_sink(_payload):
+        raise RuntimeError("disk full")
+
+    store._on_event = broken_sink
+    _write(path, "version: 2\n" + RULE)
+    assert store.current().version == 1  # edit refused
+    # The refusal is remembered: no per-call retry storm, but a fixed hook
+    # still cannot resurrect the same content (it stays rejected until changed).
+    assert store.current().version == 1
+    store._on_event = events.append
+    _write(path, "version: 3\n" + RULE)
+    assert store.current().version == 3  # a working sink takes the next edit

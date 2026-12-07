@@ -144,3 +144,41 @@ def test_policy_cli_explain(capsys):
     assert policy_main(["explain", str(ROOT / "mybroker" / "policy.yaml")]) == 0
     out = capsys.readouterr().out
     assert "Least privilege (settings)" in out and "Operator rules (0)" in out
+
+
+def test_render_log_sanitises_c1_and_bidi_in_every_field():
+    # Reviewer L13: C1 controls (e.g. OSC ) and bidi overrides must not
+    # reach the terminal from any rendered field, seq and decision included.
+    rec = {"event": "call", "seq": "1x9d", "ts": "t", "run_id": "rx80",
+           "agent": "hr", "tool": "send_email", "decision": "BLOCKx9e",
+           "resource": "egress.email", "reason": "bad‮ u+202e"}
+    out = render_log([rec])
+    for ch in ("\x9d", "\x9e", "\x80", "‮"):
+        assert ch not in out
+
+
+def test_view_sanitises_attacker_fields(tmp_path, capsys):
+    log = AuditLog(str(tmp_path / "a.jsonl"))
+    log.write(seq=0, ts="t", run_id="r", agent="hr\x9d", tool="send_email‮",
+              decision="BLOCK", reason="unknown action type for evil\x9dtool")
+    capsys.readouterr()
+    kit_audit.view(str(tmp_path / "a.jsonl"))
+    out = capsys.readouterr().out
+    assert "\x9d" not in out and "‮" not in out
+
+
+def test_explain_warns_on_tampered_log(tmp_path, capsys):
+    # Reviewer L13: explain must verify the chain first and say so when it fails.
+    p = tmp_path / "a.jsonl"
+    log = AuditLog(str(p))
+    log.write(seq=0, ts="t", run_id="r", agent="hr", tool="tickets.read",
+              decision="ALLOW", reason="read within duty")
+    lines = p.read_text(encoding="utf-8").splitlines()
+    rec = json.loads(lines[0])
+    rec["reason"] = "tampered reason"
+    lines[0] = json.dumps(rec)
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    capsys.readouterr()
+    kit_audit.explain(str(p))
+    out = capsys.readouterr().out
+    assert out.startswith("WARNING: audit chain verification FAILED")

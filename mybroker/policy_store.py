@@ -16,11 +16,16 @@ without code changes or a restart. This module is that policy:
             decision stricter (MONITOR, STEP_UP or BLOCK): a rule added under
             time pressure can never open a hole the engine would have closed.
 
-PolicyStore re-checks the file on every call (one stat()), so an edit applies
-to the very next tool call. A file that fails validation is rejected as a whole
-and the last good policy keeps running. Every load, reload and rejection is
-reported through on_event, so the broker can put it on the tamper-evident
-audit chain.
+PolicyStore re-reads and hashes the file on every call (no mtime/size
+shortcut), so an edit applies to the very next tool call and a same-size edit
+with a preserved timestamp cannot pass as unchanged. A file that fails
+validation is rejected as a whole and the last good policy keeps running.
+Every load, reload and rejection is reported through on_event, so the broker
+puts it on the tamper-evident audit chain. If that audit write itself fails,
+the edit is refused and the last audited policy keeps enforcing: no change
+takes effect without its chain record. If the policy file is deleted mid-run,
+the last good policy also keeps running and the gap is logged once as a BLOCK
+event.
 
 Check a draft before saving it over the live file:
 
@@ -380,8 +385,7 @@ class PolicyStore:
         self._on_event = on_event
         self._lock = threading.Lock()
         self._policy: KitPolicy | None = None
-        self._stamp: tuple[int, int] | None = None  # (mtime_ns, size) of the file last read
-        self._rejected: str | None = None  # what the last rejection was about, so it is logged once
+        self._rejected: str | None = None  # sha of the last rejected content, so it is logged once
 
     def current(self) -> KitPolicy:
         with self._lock:
@@ -390,25 +394,17 @@ class PolicyStore:
             return self._policy
 
     def _refresh_locked(self) -> None:
-        # Stat before reading: if the file changes mid-read, the recorded stamp
-        # is older than the file and the next call reads it again.
-        try:
-            st = self.path.stat()
-        except OSError as exc:
-            self._stamp = None
-            self._reject(f"policy file unavailable ({exc.strerror or exc})", key="unavailable")
-            return
-        stamp = (st.st_mtime_ns, st.st_size)
-        if stamp == self._stamp:
-            return
-        self._stamp = stamp
+        # Read and hash on every call, no (mtime, size) shortcut: a same-size edit
+        # with a preserved timestamp (coarse mtime on Windows, bind mounts, or an
+        # mtime reset) would otherwise pass as unchanged. The file is a few KB, so
+        # the read is cheap next to a decision.
         try:
             text = self.path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
-            # Often transient (Windows refuses reads while a save replaces the
-            # file): forget the stamp so the next call reads it again.
-            self._stamp = None
-            self._reject(f"cannot read the policy file ({exc})", key=f"unreadable {stamp}")
+            # Often transient (Windows refuses reads while a save replaces the file).
+            # If the file stays missing, the last good policy keeps running; that is
+            # logged once as a BLOCK event, so the gap is visible on the chain.
+            self._reject(f"policy file unreadable or missing ({exc})", key="unavailable")
             return
         sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
         if self._policy is not None and sha == self._policy.sha256:
@@ -428,9 +424,14 @@ class PolicyStore:
         else:
             changes = describe_changes(old, new)
             summary = "; ".join(changes) if changes else "no rule or setting changes"
-            self._emit("policy_reload", "MONITOR",
-                       f"policy v{new.version} applied without restart (was v{old.version}): {summary}",
-                       changes=changes)
+            ok = self._emit("policy_reload", "MONITOR",
+                            f"policy v{new.version} applied without restart (was v{old.version}): {summary}",
+                            changes=changes)
+            if not ok:
+                # The audit write failed, so this edit cannot be put on the chain.
+                # Refuse it: the last audited policy keeps enforcing, and the failed
+                # content is remembered so the refusal is logged once, not per call.
+                self._policy, self._rejected = old, sha
 
     def _reject(self, problem: str, key: str) -> None:
         if self._policy is not None and key == self._rejected:
@@ -446,7 +447,10 @@ class PolicyStore:
             self._emit("policy_reload", "BLOCK",
                        f"policy edit rejected: {problem}; still enforcing v{self._policy.version}")
 
-    def _emit(self, event: str, decision: str, reason: str, **details: Any) -> None:
+    def _emit(self, event: str, decision: str, reason: str, **details: Any) -> bool:
+        """Write a policy event. Returns False when the audit hook failed: callers
+        applying an edit must then refuse it, because an edit that cannot be put
+        on the chain must not take effect silently."""
         assert self._policy is not None
         payload = {"event": event, "decision": decision, "reason": reason,
                    "policy_version": self._policy.version, "policy_sha256": self._policy.sha256,
@@ -457,6 +461,8 @@ class PolicyStore:
                 self._on_event(payload)
             except Exception as exc:  # noqa: BLE001  (a failing audit sink must not stop enforcement)
                 print(f"[vigil policy] audit hook failed: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                return False
+        return True
 
 
 def main(argv: list[str] | None = None) -> int:

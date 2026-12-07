@@ -128,7 +128,9 @@ def pick_glyphs(force_ascii: bool = False) -> Glyphs:
 # Audit content is attacker-influenced (tool names, arguments, reasons): a
 # raw ESC or CSI byte in a record would let a log line drive the terminal
 # (clipboard write, title spoof, screen clear). Render control bytes visible.
-_CTRL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f\x9b]")
+# Covers C0 (except tab), DEL, the whole C1 range (OSC \x9d included) and the
+# bidi / zero-width format characters that reorder or hide terminal text.
+_CTRL = re.compile("[\\x00-\\x08\\x0a-\\x1f\\x7f-\\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 
 
 def _safe(value) -> str:

@@ -266,7 +266,7 @@
     </section>
 
     <section class="panel c12">
-      <h2>Policy</h2><p class="sub">Saved changes are written atomically; the running broker hot-reloads them and records the reload in the audit log.</p>
+      <h2>Policy</h2><p class="sub">Saved changes are written atomically; the standalone broker hot-reloads them and records the reload in the audit log. (The Sentinel kit broker reloads its own mybroker/policy.yaml, not this file.)</p>
       <div class="poltools">
         <button id="polSave" class="btn primary" disabled>Save policy</button>
         <button id="polRevert" class="btn">Reload from disk</button>
@@ -791,7 +791,7 @@ async function savePolicy() {
   try {
     const resp = await (await fetch("/api/policy", {method: "POST",
       headers: {"Content-Type": "application/json"}, body: JSON.stringify({text})})).json();
-    if (resp.ok) { polSaved = text; polMsg(`Saved policy v${resp.version}. The broker hot-reloads it and audits the change.`, "ok"); }
+    if (resp.ok) { polSaved = text; polMsg(`Saved policy v${resp.version}. The standalone broker hot-reloads it and audits the change.`, "ok"); }
     else polMsg(`Rejected: ${resp.error}`, "err");
   } catch { polMsg("Save failed: server unreachable", "err"); }
   polDirty();

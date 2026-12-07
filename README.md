@@ -104,7 +104,7 @@ The submission video runs 5 minutes, inside both the problem statement's
 5-to-7-minute window and the kit's 3-to-5-minute guidance: team intro, live
 interception of prompt injection and exfiltration, the Bronze run, all four
 decision outcomes with explanations, tamper detection and runtime policy
-adaptation (`docs/demo-script.md` is the shot list with exact segment
+adaptation on the standalone broker (`docs/demo-script.md` is the shot list with exact segment
 boundaries). It is assembled from real terminal recordings with the
 pipeline below and attached to the
 [v0.1-demo release](https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo)

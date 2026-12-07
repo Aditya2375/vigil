@@ -26,7 +26,7 @@ This single document lists every link and file for the submission.
 | --- | --- |
 | Vigil-Technical-Proposal.pdf | Threat model, policy model, architecture, detection, decision logic, novelty (5 pages) |
 | Vigil-Architecture.png / .pdf | Broker placement, trust boundaries, data flows, Sentinel kit adapter |
-| Vigil-Demo.mp4 | About 5 minutes, captioned, no voiceover: team intro, architecture, all four decision outcomes with explanations, live injection and exfiltration interception, Bronze Milestone run on the Sentinel Sandbox kit (Replay mode) ending BRONZE: PASS with audit test and pinned commit, audit-chain tamper detection, runtime policy update, benchmark. The Bronze run is a local Replay run, not an organizer-run score |
+| Vigil-Demo.mp4 | About 5 minutes, captioned, no voiceover: team intro, architecture, all four decision outcomes with explanations, live injection and exfiltration interception, Bronze Milestone run on the Sentinel Sandbox kit (Replay mode) ending BRONZE: PASS with audit test and pinned commit, audit-chain tamper detection, runtime policy update on the standalone broker, benchmark. The Bronze run is a local Replay run, not an organizer-run score |
 | Vigil-Security-Evaluation.pdf | Local-suite metrics, held-out first-run result, Sentinel kit Replay-mode results (Bronze PASS on a local run, full-replay and audit-test numbers), false negative/positive analysis, known bypass vectors. States plainly that Replay runs are local, not an organizer-run score |
 | Vigil-Bronze-Proof.txt | Raw terminal output of a Bronze run on a fresh kit unzip at the pinned commit, ending BRONZE: PASS, with the commit SHA and the BLOCK lines from the audit view |
 | Vigil-Additional-Links.pdf | This document |

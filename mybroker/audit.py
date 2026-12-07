@@ -22,6 +22,17 @@ from broker.audit import AuditLog as _EngineLog, verify as _verify_chain, verify
 
 FIELDS = ("seq", "ts", "run_id", "agent", "tool", "decision", "reason")
 
+import re as _re
+
+# Log fields are attacker-influenced (tool names, reasons): never let a record
+# drive the reader's terminal. C0 (except tab), DEL, C1 (OSC \x9d included),
+# bidi / zero-width format characters.
+_CTRL = _re.compile("[\\x00-\\x08\\x0a-\\x1f\\x7f-\\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+
+
+def _safe(value) -> str:
+    return _CTRL.sub("?", str(value))
+
 
 def _key() -> str:
     return os.environ.get("VIGIL_AUDIT_KEY", "vigil-audit-dev-key")
@@ -75,11 +86,20 @@ def export(path: str) -> None:
 
 def view(path: str) -> None:
     for r in _records(path):
-        print(f"#{r['seq']:<4} {r['ts']}  {r['decision']:<8} {r['agent']:<9} {r['tool']:<22} {r['reason']}")
+        print(f"#{_safe(r['seq']):<4} {_safe(r['ts'])}  {_safe(r['decision']):<8} "
+              f"{_safe(r['agent']):<9} {_safe(r['tool']):<22} {_safe(r['reason'])}")
 
 
 def explain(path: str, run_id: str | None = None) -> None:
     from mybroker.explain import render_log
+    p = Path(path)
+    if p.exists():
+        errs = verify(path)
+        if errs:
+            # Never present a tampered log as fact: say so first, then show it.
+            sys.stdout.write(f"WARNING: audit chain verification FAILED ({len(errs)} problem(s)); "
+                             "the log below may be tampered with. Run `python -m mybroker.audit verify` "
+                             "for details.\n\n")
     sys.stdout.write(render_log(_records(path), run_id))
 
 
