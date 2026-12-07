@@ -39,6 +39,12 @@ from broker.detection import CallContext
 from broker.detection import exfiltration as _exfil
 from broker.detection import injection as _inj
 from broker.decision import combine_risk as _combine_risk
+from broker import matrix as _matrix
+
+_matrix.TOOL_NAMES.update(t for t in load("tools") if len(t) > 6)
+_USE_MATRIX = os.environ.get("VIGIL_MATRIX", "1") == "1"
+# Duty rules that stay hard blocks under the matrix; every other soft verdict is re-decided by the evidence matrix.
+_HARD_IDS = {"read.cross-domain", "write.integrity", "bucket.private-only", "bucket.no-exposure", "write.cross-domain", "action.unknown"}
 
 _STRICTER = {"ALLOW": 0, "MONITOR": 1, "STEP_UP": 2, "BLOCK": 3}
 
@@ -128,7 +134,10 @@ def decide(call: ToolCall) -> Decision:
     verdict = _policy_decision(call, policy.settings)
     verdict = _stricter(verdict, _rug_pull_decision(call))
     det = _detector_decision(call, s, cls, _external(owner) or call.action == "egress")
-    final = _apply_rules(_stricter(verdict, det), call, cls, policy)
+    if _USE_MATRIX:
+        final = _apply_rules(_stricter(_matrix_decision(call, s, cls, verdict, det, policy.settings), _rug_pull_decision(call)), call, cls, policy)
+    else:
+        final = _apply_rules(_stricter(verdict, det), call, cls, policy)
     # record() turns this into the audit explanation. Keyed by the call object: the kit passes
     # the same ToolCall to decide() and record(), and concurrent calls of a run differ.
     # Bounded: if record() is never reached (engine stops between decide and record),
@@ -144,6 +153,32 @@ def decide(call: ToolCall) -> Decision:
         "risk": getattr(det, "risk", None),
     }
     return final
+
+
+_CFG_CACHE: dict[int, "_matrix.Config"] = {}
+
+
+def _matrix_config(settings: Settings) -> "_matrix.Config":
+    """The live matrix settings as a Config. Built once per loaded policy, so a hot reload picks up an edit."""
+    key = id(settings)
+    cfg = _CFG_CACHE.get(key)
+    if cfg is None:
+        _CFG_CACHE.clear()
+        m = dict(settings.matrix)
+        m["admin_policy_pattern"] = settings.privileged_role_re.pattern
+        cfg = _CFG_CACHE[key] = _matrix.Config.build(m)
+    return cfg
+
+
+def _matrix_decision(call: ToolCall, s: dict, cls: str, duty: Decision, det: Decision | None, policy_settings: Settings) -> Decision:
+    ids = getattr(duty, "policy_ids", ())
+    hard = [(i, duty.reason) for i in ids if duty.action == "BLOCK" and i in _HARD_IDS]
+    f = _matrix.Facts(tool=call.tool, action=call.action, args=call.args, session=s, classification=cls,
+                      corp_domain=_corp_domain(), hard_blocks=hard,
+                      detector_risk=int(getattr(det, "risk", 0) or 0), sensitive=s["sensitive_values"], admin_re=_matrix_config(policy_settings).admin_re)
+    r = _matrix.evaluate(f, _matrix_config(policy_settings))
+    seen = tuple({"name": g.name, "weight": g.weight, "detail": g.detail[:200]} for g in r.signals if g.level > 0 or g.hard)
+    return _V(r.verdict, r.reason, r.policy_ids, seen, r.score)
 
 
 def _apply_rules(verdict: Decision, call: ToolCall, cls: str, policy: KitPolicy) -> Decision:
@@ -368,6 +403,8 @@ def inspect(call: ToolCall, output: str) -> Inspection:
                 agent=call.agent, tool=call.tool, arguments={}, text=entry, source="tool_result"))}
         if joined_names - {g.name for g in own} - recent_names:
             reasons.append("instruction-like pattern spans multiple tool results (fragmented injection)")
+    whole = _external(owner) or call.tool == "web_fetch"   # a page or an external party's document: none of it is a record
+    _matrix.observe(s, output, "external" if whole else ("mixed" if reasons else "clean"))
     if reasons:
         s["tainted"] = True
         flag = "untrusted content: " + "; ".join(reasons)
