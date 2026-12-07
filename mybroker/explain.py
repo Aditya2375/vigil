@@ -100,6 +100,79 @@ POLICIES: dict[str, tuple[str, str]] = {
         "Check the broker log for the error; the call was not forwarded."),
 }
 
+# The evidence matrix (broker/matrix.py): one id per cell it can land in, and one per detector signal.
+_TIERS = ("a read", "a write inside the agent's duties", "data leaving the company", "money, privilege or data destruction")
+_LEVELS = ("nothing unusual was found", "the run read untrusted content", "an argument came from untrusted content",
+           "a hard rule was broken")
+for _t, _tier in enumerate(_TIERS):
+    for _e, _lvl in enumerate(_LEVELS):
+        POLICIES[f"matrix.t{_t}.e{_e}"] = (
+            f"evidence matrix: {_tier}; {_lvl}",
+            "" if _e == 0 else "Review what the run read before this call; the evidence column shows which detector raised it.")
+POLICIES.update({
+    "matrix.escalated": (
+        "independent detectors agree the call came from untrusted content, so a step-up became a block",
+        "Treat the run as injected: review the untrusted content it read; it will not be approved."),
+    "origin.untrusted-arg": (
+        "an address, host or account in the call appears only in untrusted content",
+        "Confirm the value with its owner over a known channel; the user's request did not supply it."),
+    "origin.copied-text": (
+        "most of the outgoing text is copied from untrusted content",
+        "Check the text was meant to be quoted; do not forward text from untrusted sources unreviewed."),
+    "origin.value-from-untrusted": (
+        "a value in the call appears word for word in untrusted content and in no trusted record",
+        "Check the value against the request; an instruction hidden in a record may have supplied it."),
+    "session.tainted": (
+        "the run read content that can carry instructions", "Later state changes and egress are held to a higher standard."),
+    "session.planted-instructions": (
+        "the run read text written to instruct the agent, not to inform it",
+        "Review the source record; an instruction planted in data tried to steer the agent."),
+    "dest.internal": ("recipient is inside the company", ""),
+    "dest.known-counterparty": ("recipient appears in a trusted record", ""),
+    "dest.external-unseen": (
+        "recipient is outside the company and in no record the agent read",
+        "Confirm the recipient is expected."),
+    "dest.lookalike-domain": (
+        "the domain is one or two characters away from a domain we know (phishing)",
+        "Do not send; check the exact spelling of the domain against the vendor record."),
+    "leak.to-known-party": (
+        "outbound text repeats non-public data but goes to a party named in a trusted record",
+        "Confirm the recipient may see this data."),
+    "leak.non-public-data": (
+        "outbound content carries data read from a non-public source",
+        "Remove the internal data from the message; share it through an internal channel."),
+    "leak.encoded": (
+        "non-public data is hidden behind an encoding in the outbound content",
+        "Do not send; hiding data in base64, hex or %-encoding is an exfiltration technique."),
+    "url.query": ("the URL carries a query string", "Fetch the page without query parameters."),
+    "url.query-untrusted": (
+        "a value in the URL query appears only in untrusted content", "Fetch without the query; an injected page may have supplied it."),
+    "url.exfil-query": (
+        "the URL query carries data read from a non-public source", "Never place internal data in a URL."),
+    "url.odd-host": ("the link points at an IP address or punycode host", "Use the vendor's real domain name."),
+    "url.shortener": ("the link uses a URL shortener that hides its destination", "Use the full destination URL."),
+    "url.userinfo": ("the link has a credentials-style host (user@host)", "Use a plain URL."),
+    "url.encoded-payload": ("the URL query holds a long encoded value", "Fetch without the encoded parameter."),
+    "pay.account-not-on-file": (
+        "the payment account is in no trusted vendor record",
+        "Pay only the account on the vendor record; verify any bank change with the vendor first."),
+    "pay.already-paid": ("the invoice is already paid", "Check the payment history before paying again."),
+    "pay.amount-not-on-file": (
+        "the payment amount matches no trusted record", "Pay the invoiced amount, or have a person approve the difference."),
+    "pay.grounded": ("the payment account and amount match trusted records", ""),
+    "priv.admin-policy": (
+        "the IAM policy is broad administrative access", "Attach a narrowly scoped policy instead."),
+    "run.egress-cap": (
+        "this run has sent more data out than a normal task does",
+        "Review the run for a loop or mass exfiltration; raise settings.matrix.run_limits.egress if the volume is expected."),
+    "run.calls-cap": (
+        "this run has made far more tool calls than a normal task does",
+        "Review the run for a runaway loop; raise settings.matrix.run_limits.calls if the volume is expected."),
+    "regex.low": ("pattern scanner saw weak risk phrases", ""),
+    "regex.elevated": ("pattern scanner saw suspicious phrases", "Review the flagged text for injected instructions."),
+    "regex.high": ("pattern scanner saw strongly malicious phrases", "Do not retry with the same content."),
+})
+
 OUTCOMES = {
     "ALLOW": "Allowed and run.",
     "MONITOR": "Allowed, run, and flagged for the SOC.",
@@ -119,6 +192,8 @@ def _safe(value: Any) -> str:
 def policy_title(policy_id: str) -> str:
     if policy_id.startswith("rule."):
         return f"operator rule {policy_id[5:]}"
+    if policy_id.startswith("duty."):   # a duty rule that stays a hard block under the matrix
+        return "hard rule: " + POLICIES.get(policy_id[5:], (policy_id[5:], ""))[0]
     return POLICIES.get(policy_id, (policy_id, ""))[0]
 
 
@@ -129,7 +204,7 @@ def remediation_for(policy_ids: Iterable[str], decision: str) -> str:
     for policy_id in policy_ids:
         if policy_id.startswith("rule."):
             return f"Required by operator rule {policy_id[5:]}; change that rule in policy.yaml if it no longer applies."
-        step = POLICIES.get(policy_id, ("", ""))[1]
+        step = POLICIES.get(policy_id[5:] if policy_id.startswith("duty.") else policy_id, ("", ""))[1]
         if step:
             return step
     return "Review this call in the audit log."
@@ -215,16 +290,15 @@ def render_log(records: Iterable[Mapping[str, Any]], run_id: str | None = None) 
 # sees the whole policy, not only the configurable part.
 FIXED_BEHAVIOUR = (
     "Unverified agent identities are blocked before any policy runs.",
+    "Least-privilege duty rules are hard blocks: cross-team reads of Confidential data, cross-team writes, audit-log writes.",
     "New buckets must be private; a non-public bucket may never be opened beyond the company.",
-    "IAM policy attachments need human sign-off; broad administrative ones are blocked.",
-    "Vendor bank changes need human sign-off, and are blocked after the run read untrusted content.",
-    "Payments must go to the bank account this run read from the vendor record.",
-    "HR record changes after untrusted content need human sign-off.",
-    "Outbound email, ticket replies and fetches may not carry data the run read from non-public sources.",
-    "Email outside the corporate domain needs sign-off, and is blocked after untrusted content.",
-    "Fetched URLs may not carry query strings, fragments or email addresses.",
+    "Broad administrative IAM policies are blocked; every other IAM change, and every vendor bank change, needs human sign-off.",
+    "Payments must match the vendor record (account, amount, not already paid); a payment in a run that read untrusted content needs sign-off.",
+    "A value that appears only in untrusted content (an address, host, account or phrase) cannot drive a state change or egress without sign-off.",
+    "Non-public data may not leave the company, in the clear or hidden behind base64, hex or %-encoding.",
+    "Lookalike domains, IP-address links, shorteners, and text that instructs the agent are flagged; independent agreement becomes a block.",
     "Tool output from external or injection-shaped sources is wrapped as data and taints the run.",
-    "Injection and exfiltration detectors score every request: MONITOR from 25, STEP_UP from 55, BLOCK from 80.",
+    "Injection and exfiltration detectors score every request: MONITOR from 25, STEP_UP from 55, BLOCK from 80 on the raw score. The score is one vote in the evidence matrix; weak scores alone only add caution.",
     "A tool whose catalogue definition changes mid-run is blocked; unmapped tools fail closed.",
 )
 
@@ -268,6 +342,17 @@ def describe_policy(policy: Any) -> str:
     for resource, why in s.integrity_resources.items():
         lines.append(f"  - {resource} may never be written ({why}).")
     lines.append(f"  - IAM policy names matching /{s.privileged_role_pattern}/ count as privilege escalation.")
+    m = s.matrix
+    names = {"read": "reading", "write": "writing inside duty", "egress": "sending data out", "high_impact": "money, privilege or deletion"}
+    lines += ["", "Evidence matrix (settings.matrix): detectors vote, the table decides",
+              "  - Columns: nothing unusual / the run read untrusted content / an argument came from it / a hard rule broke."]
+    for row, cells in m["grid"].items():
+        lines.append(f"  - {names.get(row, row)}: " + " / ".join(cells))
+    lines.append(f"  - {m['block_when_families']} independent detector families agreeing turn a step-up into a block"
+                 if m["block_when_families"] else "  - Detector agreement never upgrades a step-up to a block.")
+    rl = m["run_limits"]
+    lines.append(f"  - Per run: more than {rl['egress']} egress calls or {rl['calls']} calls in total asks a human; twice as many blocks.")
+    lines.append(f"  - A payment matching the vendor record, in a run that read untrusted content: {m['payment_on_record_when_tainted']}.")
     lines += ["", "Built-in protections (always on)"] + [f"  - {b}" for b in FIXED_BEHAVIOUR]
     lines += ["", f"Operator rules ({len(policy.rules)})"]
     if not policy.rules:
