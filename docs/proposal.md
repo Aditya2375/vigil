@@ -76,7 +76,10 @@ sub-millisecond swap, one audit record per reload).
   catches modification, insertion, deletion and reordering.
 - **Transport**: containerised, CPU-only, no internet access, configured
   purely by environment variables. Median decision overhead is ~0.3 ms
-  against the 30 s per-call budget.
+  in-process (p50 0.2 to 0.35 ms; see docs/performance.md) against the 30 s
+  per-call budget. The kit Replay path measures 4 to 9 ms median per call
+  end-to-end (docs/evaluation.md): that figure adds MCP transport and the
+  audit write to the same decision code.
 
 ## 5. Detection methodology
 

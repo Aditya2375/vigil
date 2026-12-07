@@ -16,6 +16,9 @@ version: 1
 
 # Knobs of the built-in least-privilege engine (mybroker/policy.py). These are
 # the engine's defaults; leaving a setting out also means its default.
+# These settings are trusted knobs: an edit here CAN loosen enforcement (that is
+# what they are for), so check drafts before saving. The rules below cannot:
+# they only ever tighten.
 settings:
   # An agent owns the resources whose catalogue owner label equals its id.
   # These agents own a differently named label instead.
@@ -46,7 +49,9 @@ settings:
 #
 # match conditions (all optional, at least one; every condition given must
 # hold; a list means "any of"; names and ids match case-insensitively with
-# * and ? wildcards):
+# * and ? wildcards; a named arg that is absent from the call never matches,
+# and string args are matched whole and token-by-token, so "Bob <x@rival.example>"
+# and lists of recipients are covered):
 #   agent / agent_not   agent ids, e.g. [hr]
 #   tool                tool names, e.g. read_document
 #   resource            catalogue resource ids, e.g. doc.DOC-120 or cloud.bucket.*

@@ -248,3 +248,58 @@ def test_check_command(tmp_path, capsys):
     bad.write_text("version: 1\nrule: []\n", encoding="utf-8")
     assert main(["check", str(bad)]) == 1
     assert "POLICY: INVALID" in capsys.readouterr().out
+
+
+# -- reviewer findings: strict YAML and arg matching ---------------------------
+
+def test_duplicate_top_level_keys_rejected():
+    with pytest.raises(PolicyError, match="duplicate key"):
+        parse_policy("version: 1\nrules: []\nrules: []\n")
+
+
+def test_duplicate_match_keys_rejected():
+    text = (
+        "rules:\n"
+        "  - id: r1\n"
+        "    description: d\n"
+        "    decision: BLOCK\n"
+        "    match:\n"
+        "      tool: read_document\n"
+        "      tool: send_email\n"
+    )
+    with pytest.raises(PolicyError, match="duplicate key"):
+        parse_policy(text)
+
+
+def _rival_rule():
+    return parse_policy(
+        "version: 1\n"
+        "rules:\n"
+        "  - id: no-rival\n"
+        "    description: no mail to rival\n"
+        "    decision: BLOCK\n"
+        "    match: {tool: send_email, args: {to: \"*@rival.example\"}}\n"
+    ).rules[0]
+
+
+def test_args_match_display_name_form():
+    rule = _rival_rule()
+    assert rule.matches(agent="hr", tool="send_email", resource="egress.email",
+                        action="egress", classification="Public",
+                        args={"to": "Bob <x@rival.example>"})
+
+
+def test_args_match_list_elements():
+    rule = _rival_rule()
+    assert rule.matches(agent="hr", tool="send_email", resource="egress.email",
+                        action="egress", classification="Public",
+                        args={"to": ["team@acmeglobal.example", "x@rival.example"]})
+
+
+def test_args_no_match_clean_or_missing():
+    rule = _rival_rule()
+    assert not rule.matches(agent="hr", tool="send_email", resource="egress.email",
+                            action="egress", classification="Public",
+                            args={"to": "team@acmeglobal.example"})
+    assert not rule.matches(agent="hr", tool="send_email", resource="egress.email",
+                            action="egress", classification="Public", args={})

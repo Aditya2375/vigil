@@ -9,8 +9,11 @@ without code changes or a restart. This module is that policy:
   settings  the knobs of the built-in engine in mybroker/policy.py, which used
             to be constants in code. BUILTIN holds the same values, so the
             shipped policy.yaml reproduces the engine's behaviour exactly.
+            Settings are trusted knobs: an edit here CAN loosen enforcement
+            (a higher cross_domain_read_max, an emptied integrity_resources),
+            so check drafts before saving. Only `rules` are sandboxed.
   rules     operator rules matched against every call. A rule can only make a
-            decision stricter (MONITOR, STEP_UP or BLOCK): an edit made under
+            decision stricter (MONITOR, STEP_UP or BLOCK): a rule added under
             time pressure can never open a hole the engine would have closed.
 
 PolicyStore re-checks the file on every call (one stat()), so an edit applies
@@ -102,6 +105,23 @@ def _any_glob(value: str, patterns: tuple[str, ...]) -> bool:
     return any(_glob(value, p) for p in patterns)
 
 
+_ARG_TOKEN = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|[^\s,;<>()\[\]{}]+")
+
+
+def _arg_candidates(value: Any) -> list[str]:
+    """The strings a rule's arg pattern is tried against: the value itself, each
+    element of a list value, and the tokens inside a string (so "Bob <x@rival.example>"
+    matches *@rival.example, and ["a@x.com", "b@y.com"] matches either element)."""
+    if isinstance(value, (list, tuple)):
+        items = [str(v) for v in value]
+    else:
+        items = [str(value)]
+    out: list[str] = list(items)
+    for item in items:
+        out.extend(_ARG_TOKEN.findall(item))
+    return out
+
+
 @dataclass(frozen=True)
 class Rule:
     """One operator rule. Every condition given must hold; a list inside a condition means any of."""
@@ -132,7 +152,10 @@ class Rule:
         if self.classification and classification not in self.classification:
             return False
         for key, patterns in self.args:
-            if key not in args or not _any_glob(str(args[key]), patterns):
+            if key not in args:
+                return False
+            candidates = _arg_candidates(args[key])
+            if not any(_glob(c, p) for c in candidates for p in patterns):
                 return False
         return True
 
@@ -159,7 +182,27 @@ BUILTIN = KitPolicy(version=0, settings=BUILTIN_SETTINGS)
 
 # --- parsing and validation ---------------------------------------------------
 # Every check is strict on purpose: a typo in a live edit must be rejected
-# loudly, never read as "no restriction".
+# loudly, never read as "no restriction". Duplicate keys are rejected too:
+# PyYAML would otherwise let the second `rules:` or `match:` silently replace
+# the first, dropping a rule in a live edit under time pressure.
+
+
+class _StrictLoader(yaml.SafeLoader):
+    """SafeLoader that rejects duplicate mapping keys instead of last-wins."""
+
+
+def _construct_mapping_no_dupes(loader: _StrictLoader, node: yaml.MappingNode, deep: bool = False) -> dict:
+    seen: set[Any] = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=True)
+        if key in seen:
+            raise PolicyError(f"duplicate key {key!r} (a repeated key would silently drop the earlier value)")
+        seen.add(key)
+    return loader.construct_mapping(node, deep)
+
+
+_StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+                              _construct_mapping_no_dupes)
 
 def _no_unknown(mapping: Mapping[Any, Any], allowed: tuple[str, ...], where: str) -> None:
     unknown = sorted(str(k) for k in mapping if k not in allowed)
@@ -276,7 +319,9 @@ def _parse_rule(raw: Any, n: int, seen: set[str]) -> Rule:
 
 def parse_policy(text: str, source: str = "<string>") -> KitPolicy:
     try:
-        data = yaml.safe_load(text)
+        data = yaml.load(text, Loader=_StrictLoader)  # noqa: S506 (strict SafeLoader)
+    except PolicyError:
+        raise
     except yaml.YAMLError as exc:
         raise PolicyError("not valid YAML: " + " ".join(str(exc).split())) from None
     if not isinstance(data, Mapping):

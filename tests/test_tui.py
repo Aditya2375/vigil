@@ -193,3 +193,55 @@ def test_view_paging_and_home_keep_selection_visible():
     assert v.sel == 0
     v.clamp(0, 10)
     assert v.sel == 0 and v.top == 0
+
+
+# -- kit log vocabulary and honest verify (reviewer findings) -------------------
+
+def _kit_rec(seq, decision, **kw):
+    return {"seq": seq, "ts": "2026-12-07T03:04:05.678Z", "event": "call",
+            "agent": "hr", "tool": "send_email", "decision": decision,
+            "risk": 20, "signals": [], **kw}
+
+
+def test_kit_vocabulary_normalised(tmp_path):
+    log = tmp_path / "kit.jsonl"
+    _write(log, [_kit_rec(0, "ALLOW"), _kit_rec(1, "MONITOR"),
+                 _kit_rec(2, "STEP_UP"), _kit_rec(3, "BLOCK")])
+    recs = tui.read_records(str(log))
+    counts = tui.decision_counts(recs)
+    assert counts == {"ALLOW": 1, "ALLOW_WITH_MONITORING": 1, "STEP_UP_VALIDATION": 1, "BLOCK": 1}
+    assert len(tui.filter_records(recs, flagged_only=True)) == 3
+    assert recs[1]["decision"] == "ALLOW_WITH_MONITORING"
+    assert recs[1]["_kit_decision"] == "MONITOR"  # raw kit value kept (integrity fields show last)
+
+
+def test_verify_message_honest_without_key(tmp_path, monkeypatch):
+    from broker.audit import AuditLog
+    monkeypatch.delenv("VIGIL_AUDIT_KEY", raising=False)
+    monkeypatch.delenv("VIGIL_HMAC_KEY", raising=False)
+    log = tmp_path / "a.jsonl"
+    AuditLog(str(log), "k").record("decision", {"agent": "a", "tool": "t", "decision": "ALLOW"})
+    ok, _label, kind, text = tui.verify_log_status(str(log))
+    assert ok and kind == "ok"
+    assert "HMAC" in text and "not checked" in text
+    assert "HMAC intact" not in text
+
+
+def test_verify_message_with_key_no_head(tmp_path, monkeypatch):
+    from broker.audit import AuditLog
+    monkeypatch.setenv("VIGIL_AUDIT_KEY", "k")
+    log = tmp_path / "b.jsonl"
+    AuditLog(str(log), "k").record("decision", {"agent": "a", "tool": "t", "decision": "ALLOW"})
+    ok, _label, _kind, text = tui.verify_log_status(str(log))
+    assert ok
+    assert "HMAC intact" in text and "no signed .head" in text
+
+
+def test_verify_message_with_key_and_head(tmp_path, monkeypatch):
+    from broker.audit import AuditLog
+    monkeypatch.setenv("VIGIL_AUDIT_KEY", "k")
+    log = tmp_path / "c.jsonl"
+    AuditLog(str(log), "k", head_file=True).record("decision", {"agent": "a", "tool": "t", "decision": "ALLOW"})
+    ok, _label, _kind, text = tui.verify_log_status(str(log))
+    assert ok
+    assert "signed head intact" in text

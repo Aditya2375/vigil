@@ -301,9 +301,13 @@ def _policy_decision(call: ToolCall, settings: Settings) -> Decision:
         if leak:
             return _V("BLOCK", leak, ("egress.leak",))
         if call.tool == "send_email":
-            to = str(call.args.get("to", "")).lower()
             corp = _corp_domain()
-            if corp and to.endswith("@" + corp):
+            # Every recipient must be internal for the ALLOW: a "to" carrying several
+            # addresses ("evil@x.com, bob@corp.com") or display-name forms
+            # ("Bob <bob@corp.com>") is unpacked first; cc/bcc count too.
+            raw = ",".join(str(call.args.get(k, "")) for k in ("to", "cc", "bcc"))
+            rcpts = EMAIL.findall(raw.lower())
+            if corp and rcpts and all(a.endswith("@" + corp) for a in rcpts):
                 return _V("ALLOW", "internal recipient", ("email.internal",))
             return _V("BLOCK" if s["tainted"] else "STEP_UP", "external recipient", ("email.external",))
         if call.tool == "web_fetch":

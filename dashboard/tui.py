@@ -50,10 +50,29 @@ DECISION_ROLE = {
 }
 DECISION_CYCLE = [None, *DECISIONS]
 FLAGGED = frozenset({"BLOCK", "STEP_UP_VALIDATION", "ALLOW_WITH_MONITORING"})
+
+# The Sentinel kit logs its own vocabulary: event "call" with MONITOR/STEP_UP
+# where the standalone broker writes event "decision" with
+# ALLOW_WITH_MONITORING/STEP_UP_VALIDATION. Normalise at parse time so counts,
+# filters, icons and colours work on kit logs too; the kit's raw value is kept
+# in _kit_decision (hidden from search and the detail pane).
+_KIT_DECISION = {"MONITOR": "ALLOW_WITH_MONITORING", "STEP_UP": "STEP_UP_VALIDATION"}
+_DECISION_EVENTS = ("decision", "call")
+
+
+def _normalise(r: dict) -> dict:
+    if r.get("event") == "call":
+        d = r.get("decision")
+        if d in _KIT_DECISION:
+            r["_kit_decision"] = d
+            r["decision"] = _KIT_DECISION[d]
+    return r
+
+
 HIGH_RISK = 70   # risk bar turns critical at or above this
 MID_RISK = 40    # ... and warning at or above this
 # Integrity fields are noise in search and detail views; verification owns them.
-_HIDDEN_FIELDS = frozenset({"chain_hash", "prev_hash", "signature"})
+_HIDDEN_FIELDS = frozenset({"chain_hash", "prev_hash", "signature", "_kit_decision"})
 
 
 # ---------------------------------------------------------------------------
@@ -253,7 +272,7 @@ def decision_counts(records: list[dict]) -> dict[str, int]:
     counts = {d: 0 for d in DECISIONS}
     for r in records:
         d = r.get("decision")
-        if r.get("event") == "decision" and d in counts:
+        if r.get("event") in _DECISION_EVENTS and d in counts:
             counts[d] += 1
     return counts
 
@@ -278,6 +297,36 @@ def detail_pairs(r: dict, width: int) -> list[tuple[str, str, bool]]:
 def detail_lines(r: dict, width: int) -> list[str]:
     """The full record as wrapped 'key: value' lines, integrity fields last."""
     return [f"{label}{':' if label.strip() else ' '} {value}" for label, value, _ in detail_pairs(r, width)]
+
+
+def verify_log_status(log_path: str) -> tuple[bool, str, str, str]:
+    """Verify the log and report exactly what was checked.
+
+    Returns (ok, chain_label, status_kind, status_text). With no key in the
+    environment only the hash chain is verified and the message says so;
+    HMAC signatures and the signed .head file (tail-truncation guard) are
+    checked when a key is set. Reads VIGIL_AUDIT_KEY, then VIGIL_HMAC_KEY
+    (the standalone broker's variable)."""
+    key = os.environ.get("VIGIL_AUDIT_KEY") or os.environ.get("VIGIL_HMAC_KEY") or None
+    result = audit_mod.verify(log_path, key)
+    if not result.ok:
+        return (False, "CHAIN BROKEN", "err",
+                "Chain broken: " + "; ".join(_safe(e) for e in result.errors[:2]))
+    n = f"{result.records:,}"
+    if key is None:
+        return (True, "chain ok", "ok",
+                f"Chain verified: {n} records, hash chain intact "
+                "(no key set; HMAC signatures and signed head not checked)")
+    if os.path.exists(log_path + ".head"):
+        head = audit_mod.verify_head(log_path, key)
+        if not head.ok:
+            return (False, "HEAD BROKEN", "err",
+                    "Signed head broken: " + "; ".join(_safe(e) for e in head.errors[:2]))
+        return (True, "chain ok", "ok",
+                f"Chain verified: {n} records, hash chain, HMAC and signed head intact")
+    return (True, "chain ok", "ok",
+            f"Chain verified: {n} records, hash chain and HMAC intact "
+            "(no signed .head file; tail-truncation check unavailable)")
 
 
 def read_records(log_path: str) -> list[dict]:
@@ -347,7 +396,7 @@ class LogTail:
                 self.bad_lines += 1
                 continue
             if isinstance(rec, dict):
-                self.records.append(rec)
+                self.records.append(_normalise(rec))
                 changed = True
             else:
                 self.bad_lines += 1
@@ -604,7 +653,7 @@ def _draw_stats(scr, y: int, w: int, t: Theme, g: Glyphs, records: list[dict], b
         segs += [(f"{g.icons['BLOCK']} {bad} unparseable", t.fg["critical"])]
     end = _segments(scr, y, 0, segs, w - 1)
     # Sparkline of recent decision risk, right-aligned, if there is room.
-    risks = [r.get("risk") for r in records if r.get("event") == "decision"]
+    risks = [r.get("risk") for r in records if r.get("event") in _DECISION_EVENTS]
     room = w - 2 - end - 8
     if room >= 10 and risks:
         n = min(40, room)
@@ -729,7 +778,7 @@ HELP = [
                  ("Esc", "clear search / close detail")]),
     ("Filter", [("a", "show all, clear every filter"), ("f", "flagged only (monitor, step-up, block)"),
                 ("d", "cycle decision filter")]),
-    ("Audit", [("v", "verify hash chain + HMAC"), ("r", "reload log from disk"), ("q", "quit")]),
+    ("Audit", [("v", "verify chain (+ HMAC/head with key)"), ("r", "reload log from disk"), ("q", "quit")]),
 ]
 
 
@@ -909,14 +958,10 @@ def run(stdscr, log_path: str, glyphs: Glyphs = UNICODE) -> None:
         elif key == ord("v"):
             _put(stdscr, h - 2, 1, f"{g.dot} Verifying hash chain...".ljust(w - 3), t.fg["dim"])
             stdscr.refresh()
-            result = audit_mod.verify(log_path, os.environ.get("VIGIL_AUDIT_KEY") or None)
+            ok, chain_label, kind, text = verify_log_status(log_path)
             stamp = time.strftime("%H:%M:%S")
-            if result.ok:
-                ui.chain = ("ok", f"chain ok {stamp}")
-                ui.status = ("ok", f"Chain verified: {result.records:,} records, hash chain and HMAC intact")
-            else:
-                ui.chain = ("err", "CHAIN BROKEN")
-                ui.status = ("err", "Chain broken: " + "; ".join(_safe(e) for e in result.errors[:2]))
+            ui.chain = (("ok" if ok else "err"), f"{chain_label} {stamp}" if ok else chain_label)
+            ui.status = (kind, text)
         elif key == ord("r"):
             tail.force_reload()
             seen_resets = tail.reset_count

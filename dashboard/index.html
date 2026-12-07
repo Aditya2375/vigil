@@ -185,7 +185,7 @@
     <h1><span class="mark" aria-hidden="true">V</span>Vigil &middot; Security Operations</h1>
     <span id="live" class="pill live" role="status"><span class="dot"></span><span id="liveText">Live</span></span>
     <span class="spacer"></span>
-    <button id="chain" class="pill" title="Re-verify the hash chain and HMAC signatures">
+    <button id="chain" class="pill" title="Re-verify the audit log (hash chain; HMAC and signed head when a key is set)">
       <span class="ico" aria-hidden="true">◌</span><span id="chainText">Chain not checked</span></button>
     <button id="pause" class="pill" aria-pressed="false">Pause</button>
     <button id="theme" class="pill" aria-label="Toggle light / dark theme">Theme</button>
@@ -700,8 +700,13 @@ function setLive(failed) {
 function setChain(state, info) {
   const b = $("chain"), ico = b.querySelector(".ico");
   b.classList.remove("chain-ok", "chain-bad");
-  b.title = "Re-verify the hash chain and HMAC signatures";
-  if (state === "ok") { b.classList.add("chain-ok"); ico.textContent = "✓"; $("chainText").textContent = `Chain verified · ${num(info.records)} records`; }
+  b.title = "Re-verify the audit log (hash chain; HMAC and signed head when a key is set)";
+  if (state === "ok") { b.classList.add("chain-ok"); ico.textContent = "✓";
+    $("chainText").textContent = info && info.hmac_checked === false
+      ? `Chain verified · ${num(info.records)} records (chain only, no key set)`
+      : info && info.head_checked === false
+        ? `Chain + HMAC verified · ${num(info.records)} records (no signed head)`
+        : `Chain verified · ${num(info.records)} records`; }
   else if (state === "bad") { b.classList.add("chain-bad"); ico.textContent = "✕"; $("chainText").textContent = "Chain BROKEN"; b.title = (info.errors || []).join("\n"); }
   else if (state === "busy") { ico.textContent = "◌"; $("chainText").textContent = "Verifying…"; }
   else if (state === "recheck") { ico.textContent = "!"; $("chainText").textContent = "Log changed - re-verify"; }

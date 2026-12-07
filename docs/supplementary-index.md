@@ -7,20 +7,24 @@ This single document lists every link and file for the submission.
 
 ## Links
 
-| Item | Link |
-| --- | --- |
-| Code repository (MIT) | https://github.com/Aditya2375/vigil |
-| Pinned submission tag | https://github.com/Aditya2375/vigil/tree/submission |
-| Pinned commit SHA | fcac7fc40926c31d977f3a704bd7fb1972201833 (the repo tag `submission` points at this commit; this index is recorded in the commit that follows it) |
-| Release with demo video asset | https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo |
-| Demonstration video (Drive) | https://drive.google.com/file/d/1lDQupq3uWRGDoj0CQQ0YoPXM2yknYo0S/view |
-| Drive folder (all materials) | https://drive.google.com/drive/folders/186Rxhmgq3vVnGqC1RFoWVo62mHZjdKKd |
+- **Code repository (MIT)**
+  `https://github.com/Aditya2375/vigil`
+- **Pinned submission tag**
+  `https://github.com/Aditya2375/vigil/tree/submission`
+- **Pinned commit SHA**: `fcac7fc40926c31d977f3a704bd7fb1972201833`
+  (the repo tag `submission` points at this commit; this index is recorded in the commit that follows it)
+- **Release with demo video asset**
+  `https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo`
+- **Demonstration video (Drive)**
+  `https://drive.google.com/file/d/1lDQupq3uWRGDoj0CQQ0YoPXM2yknYo0S/view`
+- **Drive folder (all materials)**
+  `https://drive.google.com/drive/folders/186Rxhmgq3vVnGqC1RFoWVo62mHZjdKKd`
 
 ## Files in the Drive folder
 
 | File | What it is |
 | --- | --- |
-| Vigil-Technical-Proposal.pdf | Threat model, policy model, architecture, detection, decision logic, novelty (4 pages) |
+| Vigil-Technical-Proposal.pdf | Threat model, policy model, architecture, detection, decision logic, novelty (5 pages) |
 | Vigil-Architecture.png / .pdf | Broker placement, trust boundaries, data flows, Sentinel kit adapter |
 | Vigil-Demo.mp4 | About 5 minutes, captioned, no voiceover: team intro, architecture, all four decision outcomes with explanations, live injection and exfiltration interception, Bronze Milestone run on the Sentinel Sandbox kit (Replay mode) ending BRONZE: PASS with audit test and pinned commit, audit-chain tamper detection, runtime policy update, benchmark. The Bronze run is a local Replay run, not an organizer-run score |
 | Vigil-Security-Evaluation.pdf | Local-suite metrics, held-out first-run result, Sentinel kit Replay-mode results (Bronze PASS on a local run, full-replay and audit-test numbers), false negative/positive analysis, known bypass vectors. States plainly that Replay runs are local, not an organizer-run score |

@@ -11,7 +11,9 @@ Endpoints:
                         records from index N on. If the log shrank, or the
                         record at N-1 no longer has chain hash H (rewritten
                         log), offset is 0 and the whole log is returned.
-    GET  /api/verify    hash-chain + HMAC verification of the log
+    GET  /api/verify    hash-chain verification of the log; HMAC signatures and
+                        the signed .head file too when a key is set (the response
+                        says what was checked)
     GET  /api/policy    current policy file text (needs --policy)
     POST /api/policy    replace the policy file (needs --policy --allow-edit)
 
@@ -53,6 +55,20 @@ _CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inlin
 _cache_lock = threading.Lock()
 _cache: dict[str, tuple[tuple, list[dict]]] = {}
 
+# The Sentinel kit logs its own vocabulary: event "call" with MONITOR/STEP_UP
+# where the standalone broker writes event "decision" with
+# ALLOW_WITH_MONITORING/STEP_UP_VALIDATION. Normalise at parse time so the
+# dashboard counts, filters and colours work on kit logs too.
+_KIT_DECISION = {"MONITOR": "ALLOW_WITH_MONITORING", "STEP_UP": "STEP_UP_VALIDATION"}
+
+
+def _normalise(r: dict) -> dict:
+    if r.get("event") == "call":
+        d = r.get("decision")
+        if d in _KIT_DECISION:
+            r["decision"] = _KIT_DECISION[d]
+    return r
+
 
 def _parse(text: str) -> list[dict]:
     records = []
@@ -65,7 +81,7 @@ def _parse(text: str) -> list[dict]:
         except json.JSONDecodeError:
             continue
         if isinstance(rec, dict):
-            records.append(rec)
+            records.append(_normalise(rec))
     return records
 
 
@@ -159,9 +175,19 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(records_since(records, after, qs.get("head", [None])[0]))
         elif path == "/api/verify":
-            key = os.environ.get("VIGIL_AUDIT_KEY") or None
+            key = os.environ.get("VIGIL_AUDIT_KEY") or os.environ.get("VIGIL_HMAC_KEY") or None
             result = audit_mod.verify(self.log_path, key)
-            self._json({"ok": result.ok, "records": result.records, "errors": result.errors[:5]})
+            out = {"ok": result.ok, "records": result.records, "errors": result.errors[:5],
+                   "hmac_checked": key is not None, "head_checked": None}
+            if key is not None:
+                if os.path.exists(self.log_path + ".head"):
+                    head = audit_mod.verify_head(self.log_path, key)
+                    out["head_checked"] = head.ok
+                    out["ok"] = out["ok"] and head.ok
+                    out["errors"] += head.errors[:5]
+                else:
+                    out["head_checked"] = False
+            self._json(out)
         elif path == "/api/policy":
             if not self.policy_path:
                 self._json({"error": "no policy file configured"}, 404)
