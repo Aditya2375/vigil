@@ -20,8 +20,10 @@ idx = re.sub(r"### Package inventory.*?(?=### Reproduction)", """### Submission 
 | --- | --- |
 | Vigil-Technical-Proposal.pdf | Threat model, architecture, policy, detection and evidence matrix (4 pages) |
 | Vigil-Architecture.pdf | Enforcement boundary, tool and result flow, approvals and audit |
-| Vigil-Demo.mp4 | Demonstration video, 3 to 5 minutes |
-| Vigil-Additional-Links.pdf | This document: links, reproduction, security evaluation, release proof, Bronze proof, credits |
+| Vigil-Security-Evaluation.pdf | Security Evaluation Report: false negative rate, false block rate, latency, known bypass vectors |
+| Vigil-Bronze-Proof.txt | Bronze transcript ending in BRONZE: PASS, the commit, and the audit evidence |
+| Vigil-Demo.mp4 | Demonstration video |
+| Vigil-Additional-Links.pdf | This document: links, reproduction, a copy of the evaluation, release proof, Bronze proof, credits |
 
 """, idx, flags=re.S)
 idx = idx.replace("### Reproduction", """### Reproduction
