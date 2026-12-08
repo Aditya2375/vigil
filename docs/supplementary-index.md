@@ -10,6 +10,8 @@ Techfest IIT Bombay × Zscaler • ZeroTrust AI • ZTA-68B3C3BF4E24
 - Exact tested matrix runtime ([matrix-release](https://github.com/Aditya2375/vigil/tree/matrix-release))<br>
   [81ff0564c6a4f93df3387b61315b815f36c206c3](https://github.com/Aditya2375/vigil/tree/81ff0564c6a4f93df3387b61315b815f36c206c3)
 
+- Submission commit with the Bronze reproduction steps in its README ([80334cd5f8307652db27d40129d6039eba137565](https://github.com/Aditya2375/vigil/tree/80334cd5f8307652db27d40129d6039eba137565)). Its `broker/` and `mybroker/` are identical to the matrix runtime above.
+
 The release-matched Bronze transcript and audit evidence are included. The demonstration video is pending.
 
 ### Package inventory
