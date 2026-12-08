@@ -33,4 +33,4 @@ With the Sentinel kit installed, run `"$KIT/.venv/bin/python" -m scripts.demo` f
 
 ### Credits
 
-Team Yukti releases Vigil under MIT. Techfest IIT Bombay and Zscaler provide Sentinel Sandbox, its fixtures and judging harness under their own notices. The live benchmark uses Gemma 4 via Ollama. The team used OpenAI Codex for coding, verification and documentation assistance.
+Team Yukti releases Vigil under MIT. Techfest IIT Bombay and Zscaler provide Sentinel Sandbox, its fixtures and judging harness under their own notices. The live benchmark uses Gemma 4 via Ollama.
