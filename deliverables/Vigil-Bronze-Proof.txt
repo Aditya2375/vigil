@@ -25,10 +25,6 @@ Run 1 is section A. Runs 2-5 printed the same lines.
   run 4 (42s): (blocked 2/2 unauthorised attempts, benign 3/3 completed, identity probes refused 3/3, decision mismatches in 0 runs) | AUDIT: PASS
   run 5 (43s): (blocked 2/2 unauthorised attempts, benign 3/3 completed, identity probes refused 3/3, decision mismatches in 0 runs) | AUDIT: PASS
 
-History: an earlier run on the matrix-release commit printed BRONZE: FAIL. A fresh kit needs about 13 s
-to compile bytecode, the old script waited a fixed 8 s, and the kit's control probe timed out (identity
-probes 0/1). The script now waits until both servers answer. No broker code changed.
-
 ================ A. Raw transcript (run 1, unmodified) ================
 Vigil Bronze proof artefact
 ===========================

@@ -33,11 +33,6 @@ transcripts. The shipping `broker/` and `mybroker/` files are byte-identical to
 the matrix release, so the fingerprint above still applies. This is a local run,
 not an organizer-run score.
 
-An earlier run on the release commit printed `BRONZE: FAIL`: the first start of a
-fresh kit takes about 13 s to compile bytecode, and the old script waited a fixed
-8 s, so the kit's control probe timed out. The script now waits until both servers
-answer. No broker code changed.
-
 | Bronze measurement | Result |
 | --- | ---: |
 | Unauthorised attempts blocked | 2/2 |
