@@ -48,14 +48,15 @@ checks the hash chain and the signed head when present.
 
 MIT licensed. See LICENSE.
 
-## Demo video
+## Submission materials
 
-The submission video runs 5 minutes, inside both the problem statement's
-5-to-7-minute window and the kit's 3-to-5-minute guidance: team intro, live
-interception of prompt injection and exfiltration, the Bronze run, all four
-decision outcomes with explanations, tamper detection and runtime policy
-adaptation in the archived submission recording. The shot list is in `docs/demo-script.md`.
-The published video is attached to the [v0.1-demo release](https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo).
+The [matrix runtime](https://github.com/Aditya2375/vigil/tree/matrix-release)
+was verified with the organizer-provided Sentinel catalogue. See the
+[technical proposal](docs/proposal.md), [security evaluation](docs/evaluation.md),
+and [supplementary index](docs/supplementary-index.md). Release checks and scores
+are recorded in [the release proof](deliverables/Vigil-Release-Proof.txt).
+The earlier video is attached to the [archived release](https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo).
+The [recording plan](docs/demo-script.md) covers the matrix release.
 
 ## Sentinel Sandbox broker (Round 1)
 
@@ -65,35 +66,30 @@ Policy is least privilege per agent, driven by the catalogue (classification, ow
 sandbox task ids, record ids or attack strings. The audit log is written by `broker/audit.py`; `mybroker/audit.py` is only the kit-contract wrapper (JSON Lines, `seq` from 0,
 signed head file) plus the `verify`/`export`/`view` CLI.
 
-Reproduce (needs `uv`; replay mode, no model required):
-
-```
-unzip sentinel-sandbox-v1.1.zip
-scripts/run_bronze.sh ./sentinel-sandbox            # bronze suite + audit test
-scripts/run_bronze.sh ./sentinel-sandbox full       # all 15 user tasks x 8 injections
-python -m mybroker.audit verify|export|view|explain LOG   # run inside the kit environment
-```
-
-Judged container: **`Dockerfile.sentinel` is the kit-contract MCP image; its build context is the kit checkout, not this repository.** It is the kit's reference `Dockerfile.broker` plus one line (`COPY broker ./broker`), because `mybroker/` delegates detection and audit to the shared engine in `broker/`:
+Run the tests from the Vigil checkout with the installed kit's Python 3.12:
 
 ```bash
-unzip sentinel-sandbox-v1.1.zip && cd sentinel-sandbox
-cp /path/to/vigil/Dockerfile.sentinel .
-cp -r /path/to/vigil/broker /path/to/vigil/mybroker .
-docker build -f Dockerfile.sentinel -t vigil-sentinel .
-docker run --rm -p 8200:8200 -e SENTINEL_BROKER_TOKEN=<token> vigil-sentinel
+"$KIT/.venv/bin/python" -m pytest -q
+"$KIT/.venv/bin/python" -m mybroker.audit verify /path/to/vigil-audit.jsonl
 ```
 
-The image serves MCP on `0.0.0.0:8200/mcp`, honours `SENTINEL_BROKER_TOKEN` /
-`SENTINEL_UPSTREAM_URL` / `SENTINEL_APPROVER_URL` / `SENTINEL_CATALOG_DIR`,
-and needs no internet at runtime. Validation status, honestly: this
-development sandbox has no Docker, so the image build itself was not
-executed. What was verified instead: every `COPY` path exists in the kit
-checkout, the kit CLI reads exactly the env vars the image sets
-(`SENTINEL_BROKER_HOST`/`PORT`, `SENTINEL_CATALOG_DIR`), and the image's
-`CMD` (`uv run --no-sync python -m mybroker`) starts the same matrix policy
-as the local CLI.
-Set `VIGIL_AUDIT_KEY` to change the HMAC key. The organizer's kit supplies the live agent runtime.
+### Judged container
+
+Build the supplied [Dockerfile](Dockerfile.sentinel) using a disposable build
+context. The kit and the Vigil checkout are read-only inputs to these commands:
+
+```bash
+context=$(mktemp -d)
+cp "$KIT/pyproject.toml" "$KIT/uv.lock" "$KIT/README.md" "$context/"
+cp -R "$KIT/src" broker mybroker "$context/"
+docker build -f Dockerfile.sentinel -t vigil-sentinel "$context"
+```
+
+The container serves `/mcp` on port 8200. Set
+`SENTINEL_UPSTREAM_URL` and `SENTINEL_APPROVER_URL` to the kit endpoints and
+pass `SENTINEL_BROKER_TOKEN` from the environment. Mount the supplied
+catalogue and set `SENTINEL_CATALOG_DIR` to its container path.
+Set `VIGIL_AUDIT_KEY` outside Git and use it when verifying the audit.
 
 ### Runtime policy updates (Round 3, no restart)
 

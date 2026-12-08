@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Build a PDF from a markdown doc: scripts/build_pdf.sh docs/evaluation.md out.pdf
-# Renderer: headless Chrome print-to-pdf. wkhtmltopdf was retired because its
-# unpatched-qt smart shrinking silently scales fonts below the 11 pt floor the
-# rules require; Chrome honours CSS point sizes exactly. Page size and margins
-# come from the @page rule in docs/build/pdf.css (A4).
+# Usage: scripts/build_pdf.sh docs/evaluation.md deliverables/Vigil-Security-Evaluation.pdf
+# Requires Python-Markdown and the WeasyPrint CLI.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-tmp=$(mktemp --suffix=.html)
-pandoc "$1" -s --self-contained --resource-path="$(dirname "$1"):$PWD" --metadata pagetitle=doc -c docs/build/pdf.css -o "$tmp"
-google-chrome --headless=new --disable-gpu --no-pdf-header-footer \
-  --print-to-pdf="$2" "file://$tmp" 2>/dev/null
-rm -f "$tmp"
+source_file="$1"
+title="$(sed -n '1s/^# //p' "$source_file")"
+base="$(cd "$(dirname "$source_file")" && pwd)/"
+
+{
+    printf '<!doctype html><html lang="en"><meta charset="utf-8"><title>%s</title><style>\n' "$title"
+    cat docs/build/pdf.css
+    printf '</style><body>\n'
+    "${PYTHON:-python3}" -m markdown -x tables -x fenced_code "$source_file"
+    printf '</body></html>\n'
+} | weasyprint --base-url "$base" - "$2"

@@ -1,77 +1,37 @@
 digraph vigil {
-  rankdir=TB;
-  graph [fontname="Helvetica", bgcolor="white", pad=0.3, nodesep=0.35, ranksep=0.55];
-  node [fontname="Helvetica", fontsize=11, shape=box, style="rounded,filled", fillcolor="#f7f7f7", color="#555555"];
-  edge [fontname="Helvetica", fontsize=9, color="#666666"];
+  graph [rankdir=TB, bgcolor="white", pad=0.24, nodesep=0.38, ranksep=0.55, fontname="Helvetica", splines=polyline];
+  node [shape=box, style="rounded,filled", fillcolor="white", color="#46627d", fontname="Helvetica", fontsize=14, margin="0.17,0.10"];
+  edge [color="#47617b", fontcolor="#2f4963", fontname="Helvetica", fontsize=12, arrowsize=0.7];
 
-  subgraph cluster_agents {
-    label="Agent runtime (untrusted)";
-    style="rounded,dashed";
-    color="#b04040";
-    fontcolor="#b04040";
-    finance [label="Finance agent"];
-    hr [label="HR agent"];
-    cloudops [label="Cloud Ops agent"];
-    secinv [label="Security Investigator"];
-    support [label="Customer Support"];
+  agents [label="Sentinel agent runtime\nFinance  •  HR  •  Cloud Operations  •  Security  •  Support", fillcolor="#faeded", color="#8e4d4d"];
+  identity [label="Sentinel MCP transport\nAgent token and identity verification", fillcolor="#eaeef4"];
+  catalog [label="Trusted resource catalogue\nOwner, classification, action", fillcolor="#f0f4ea"];
+
+  subgraph cluster_vigil {
+    graph [label="Vigil enforcement boundary", labeljust=l, style="rounded,filled", fillcolor="#eff5fb", color="#7f9ebb", fontcolor="#19334c", fontsize=15];
+    policy [label="Hot-reloaded YAML\nDuty rules and matrix settings"];
+    decision [label="Evidence matrix\nImpact × evidence → verdict and explanation"];
+    {rank=same; policy; decision;}
+    policy -> decision [label="policy"];
   }
 
-  subgraph cluster_broker {
-    label="Vigil broker (enforcement point)"; labelloc=b;
-    style="rounded,filled";
-    fillcolor="#eef4fb";
-    color="#2b5d8a";
-    fontcolor="#2b5d8a";
+  approver [label="Sentinel approval service\nStep-ups require approval", fillcolor="#fcf0db", color="#8d6a31"];
+  tools [label="Upstream MCP tools\nEnterprise resources", fillcolor="#f0f4ea"];
+  inspect [label="Vigil result inspection\nScans content and updates session evidence", fillcolor="#eff5fb"];
+  audit [label="Signed, hash-chained audit\nDecisions, reasons, execution", fillcolor="#eaeef4"];
+  soc [label="SOC dashboard  •  TUI  •  Audit verifier", fillcolor="#eaeef4"];
 
-    identity [label="1. Identity check\nHMAC token, expiry, anti-replay", fillcolor="#dce9f7"];
-    detect [label="2. Detection\ninjection | exfiltration | abuse", fillcolor="#dce9f7"];
-    decide [label="3. Decision engine\nrisk + trust + policy\nALLOW / MONITOR / STEP-UP / BLOCK\n+ plain-language explanation", fillcolor="#dce9f7"];
-    policy [label="Policy engine\nYAML, hot reload\nstep_up_tools: privileged families", fillcolor="#f0e6f6"];
-    trust [label="Adaptive trust store", fillcolor="#f0e6f6"];
-    audit [label="4. Audit log\nhash-chained, HMAC-signed\nverify CLI", fillcolor="#fdeedd"];
+  {rank=same; identity; catalog;}
+  {rank=same; approver; tools; audit;}
+  {rank=same; inspect; soc;}
 
-    identity -> detect -> decide;
-    policy -> decide [label="applied per call"];
-    trust -> decide [label="shifts thresholds"];
-    decide -> trust [label="outcome updates score", style=dashed];
-    identity -> audit [style=dotted];
-    detect -> audit [style=dotted];
-    decide -> audit;
-  }
-
-  subgraph cluster_tools {
-    label="Acme Global MCP tools (26)";
-    style="rounded,filled";
-    fillcolor="#f2f7ee";
-    color="#4a7a3a";
-    fontcolor="#4a7a3a";
-    tools [label="email | drive | docs | erp | hrms\ncloud | logs | siem | tickets | kb\ncrm | metrics | web | calendar"];
-    resources [label="Resource catalogue\nPublic < Internal < Confidential < Restricted", fillcolor="#e8f0e0"];
-    tools -> resources [dir=both, style=dashed];
-  }
-
-  approver [label="Human approver\n(step-up validation)", fillcolor="#fdf3d8", color="#8a6d2b"];
-  dashboard [label="SOC dashboard (bonus)\nreal-time decisions feed", fillcolor="#fdf3d8", color="#8a6d2b"];
-
-  subgraph cluster_kit {
-    label="Sentinel Sandbox kit (organizer harness)";
-    style="rounded,dashed";
-    color="#5555aa";
-    fontcolor="#5555aa";
-    kit [label="Kit adapter (mybroker/)\ndecide / inspect / record / on_error\ncatalogue-driven least privilege\ntaint + value-grounded leak checks\nwrites to the same audit log", fillcolor="#e8e8f8", color="#5555aa"];
-  }
-
-  finance -> identity;
-  hr -> identity;
-  cloudops -> identity;
-  secinv -> identity;
-  support -> identity;
-  edge [color="#2b5d8a"];
-  decide -> tools [label="ALLOW / MONITOR: forward call"];
-  decide -> approver [label="STEP_UP", color="#8a6d2b"];
-  approver -> tools [label="approved only", color="#8a6d2b"];
-  decide -> audit;
-  audit -> dashboard [style=dashed, label="tails log"];
-  tools -> detect [label="tool results: scan_result\nrisky results withheld\n(needs harness to route results)", color="#b04040", constraint=false];
-  kit -> audit [style=dotted, color="#5555aa"];
+  agents -> identity [label="tool call"];
+  identity -> decision [label="authenticated call"];
+  catalog -> decision [label="resource facts"];
+  decision -> approver [label="step up"];
+  decision -> tools [label="allow / monitor"];
+  approver -> tools [label="approved"];
+  tools -> inspect [label="tool result"];
+  decision -> audit [label="record"];
+  audit -> soc;
 }

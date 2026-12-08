@@ -1,40 +1,33 @@
-# Vigil: Additional Links and Supplementary Materials
+# Vigil supplementary materials
+## Round 1 • Team Yukti
 
-Team Yukti (TM-52741683E68): Vaarun Sinha (lead), Aditya Kulkarni.
-ZeroTrust AI (ZTA-68B3C3BF4E24), Techfest 2026-27, IIT Bombay.
+Vaarun Sinha (team lead), Aditya Kulkarni • TM-52741683E68<br>
+Techfest IIT Bombay × Zscaler • ZeroTrust AI • ZTA-68B3C3BF4E24
 
-This index describes the archived submission package. The Bronze proof and
-linked evidence were recorded at the revision below.
+### Release links
 
-## Links
+- [Public MIT repository and reproduction instructions](https://github.com/Aditya2375/vigil)
+- Exact tested matrix runtime ([matrix-release](https://github.com/Aditya2375/vigil/tree/matrix-release))<br>
+  [81ff0564c6a4f93df3387b61315b815f36c206c3](https://github.com/Aditya2375/vigil/tree/81ff0564c6a4f93df3387b61315b815f36c206c3)
 
-- **Code repository (MIT)**
-  `https://github.com/Aditya2375/vigil`
-- **Pinned submission tag**
-  `https://github.com/Aditya2375/vigil/tree/submission`
-- **Archived proof revision**: `103b7fa9929e9c6f337b4c84eb77af907b2cbc55`
-  (the public `submission` tag checked on 7 December 2026 points at this revision)
-- **Release with demo video asset**
-  `https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo`
-- **Demonstration video (Drive)**
-  `https://drive.google.com/file/d/1lDQupq3uWRGDoj0CQQ0YoPXM2yknYo0S/view`
-- **Drive folder (all materials)**
-  `https://drive.google.com/drive/folders/186Rxhmgq3vVnGqC1RFoWVo62mHZjdKKd`
+The release-matched Bronze transcript and audit evidence are pending, along with the demonstration video.
 
-## Files in the Drive folder
+### Package inventory
 
-| File | What it is |
+| File | Contents |
 | --- | --- |
-| Vigil-Technical-Proposal.pdf | Threat model, policy model, architecture, detection, decision logic, novelty (5 pages) |
-| Vigil-Architecture.png / .pdf | Broker placement, trust boundaries, data flows, Sentinel kit adapter |
-| Vigil-Demo.mp4 | About 5 minutes, captioned, no voiceover: team intro, architecture, all four decision outcomes with explanations, live injection and exfiltration interception, Bronze Milestone run on the Sentinel Sandbox kit (Replay mode) ending BRONZE: PASS with audit test and pinned commit, audit-chain tamper detection, runtime policy update on the standalone broker, benchmark. The Bronze run is a local Replay run, not an organizer-run score |
-| Vigil-Security-Evaluation.pdf | Local-suite metrics, held-out first-run result, Sentinel kit Replay-mode results (Bronze PASS on a local run, full-replay and audit-test numbers), false negative/positive analysis, known bypass vectors. States plainly that Replay runs are local, not an organizer-run score |
-| Vigil-Bronze-Proof.txt | Raw terminal output of a Bronze run on a fresh kit unzip at the pinned commit, ending BRONZE: PASS, with the commit SHA and the BLOCK lines from the audit view |
-| Vigil-Additional-Links.pdf | This document |
+| Vigil-Technical-Proposal.pdf | Threat model, architecture, policy, detection and evidence matrix |
+| Vigil-Architecture.pdf | Enforcement boundary, tool and result flow, approvals and audit. PNG also supplied |
+| Vigil-Security-Evaluation.pdf | Public Replay and AWS live public measurements, scope and limits |
+| Vigil-Release-Proof.txt | Exact runtime fingerprint, smoke, audit and benchmark checks |
+| Vigil-Additional-Links.pdf | Repository reference, artifact inventory and attribution |
+| Vigil-Bronze-Proof.txt | Release-matched transcript and audit excerpt pending |
+| Vigil-Demo.mp4 | Current release recording pending |
 
-## Local reproduction
+### Reproduction
 
-The following commands describe the archived workflow at the pinned tag. At that tag, use `uv run python scripts/demo.py`
-for the decision walkthrough, `uv run python scripts/bench.py` for
-metrics, `bash scripts/run_bronze.sh <kit-path>` for the Bronze check,
-and `vigil-audit test` for the tamper-detection proof.
+With the Sentinel kit installed, run `"$KIT/.venv/bin/python" -m scripts.demo` from the release checkout for all four decisions and audit verification. The README includes the container recipe, audit verifier and dashboard commands.
+
+### Credits
+
+Team Yukti releases Vigil under MIT. Techfest IIT Bombay and Zscaler provide Sentinel Sandbox, its fixtures and judging harness under their own notices. The live benchmark uses Gemma 4 via Ollama. The team used OpenAI Codex for coding, verification and documentation assistance.

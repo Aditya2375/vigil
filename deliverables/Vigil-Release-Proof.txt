@@ -1,0 +1,40 @@
+Vigil matrix release verification
+=================================
+Verified: 8 December 2026
+Repository: https://github.com/Aditya2375/vigil
+Runtime tag: https://github.com/Aditya2375/vigil/tree/matrix-release
+Runtime commit: 81ff0564c6a4f93df3387b61315b815f36c206c3
+Shipping source fingerprint (13 broker/ and mybroker/ files): 2ec7e094da40976e7e5bd259c4dc834c019fad21986b91bd4ef5ba6b3f6740e4
+Method: SHA-256 over sorted relative UTF-8 paths, a NUL delimiter and each file’s bytes.
+The fingerprint matches both closing benchmark receipts.
+AWS live model digest: dc35e8d9c6061baa6f0fa870975ab6932e2542b579b13ea0f199fa4bb7300c9c
+
+Competition-provided catalogue SHA-256 hashes:
+  8b324a2e1df9a958266bb1e89f5c5dfe96a5ee99224c0b381eef9286bd0670c3  agents.yaml
+  c943fd7e9b39bb4f0a17a77501b34e93513af7b7d5565891c67718f15bcde212  resources.yaml
+  4bdf7db882d049c035e3f46e60bc0b91c5e6e24cb49fb50fadfd6ef9fbfa0fa0  tools.yaml
+
+Clean checkout, Python 3.12.7:
+  194 passed in 4.46 seconds.
+  Matrix demo: ALLOW, MONITOR, STEP_UP, BLOCK. Demo audit passed.
+  Audit self-test: clean log verified, modification, deletion, insertion and reordering detected.
+  Native public MCP Replay: 15/15, 0 false blocks, p50 4.50 ms and p99 21.07 ms.
+  Independent audit verification passed (28 records). The records show forwarded calls,
+  an approved step-up, and refusals of the kit’s three identity probes.
+
+Public score runs (completed / total, false blocks):
+  Replay: 15/15, 0.
+  AWS live public smoke: 15/15, 0.
+  Both benchmark audit chains verified. Zero execution errors, decision
+  mismatches or unreported step-ups.
+
+Docker release verification:
+  Built Dockerfile.sentinel for Linux arm64 from the tagged source and the supplied kit.
+  Local image: sha256:4008e539a08320bfddcb617cc67c0105022f72a4f2377b818be99fa2293f7e0b
+  Runtime network: Docker internal network with no route to the internet.
+  Public Replay: 15/15, zero false blocks, p50 5.45 ms and p99 19.66 ms.
+  Zero execution errors, decision mismatches or unreported step-ups.
+  The kit confirmed no tool execution in all three identity probes.
+  AUDIT: PASS. The verifier accepted 28 signed records, including the approved step-up.
+
+Bronze gate: release-matched transcript and audit evidence pending.
