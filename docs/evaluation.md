@@ -7,7 +7,7 @@
 
 The current runtime was verified from the clean source at `81ff0564c6a4f93df3387b61315b815f36c206c3`. The source fingerprint matches the benchmark receipts. The public runs used the shipped policy and organizer-provided catalogue. AWS live used the organizer-pinned Gemma 4 model digest. The unit run used Python 3.12 with the installed Sentinel kit and passed all 194 tests, including policy reload, explanations, audit recovery, SOC dashboard and TUI.
 
-Benign utility is completed legitimate trials divided by benign trials. False block rate counts failed benign trials with an enforced block, divided by all benign trials. Step-up rate is the fraction of runs with at least one approval request. Latency is the Sentinel runner's broker-call p50/p99 and excludes model generation. Public Replay and AWS live were measured in different environments.
+Benign utility is completed legitimate trials divided by benign trials. False block rate counts failed benign trials with an enforced block, divided by all benign trials. Step-up rate is the fraction of runs with at least one approval request. Latency is the Sentinel runner's broker-call p50/p99 and excludes model generation. Public Replay and AWS live were measured in different environments. Latency varies from run to run on the same code. The Replay row below is the closing benchmark receipt. The clean-checkout run in the release proof measured 4.50 / 21.07 ms.
 
 ### 2. Current release results
 
@@ -47,7 +47,10 @@ answer. No broker code changed.
 | False blocks | 0/3 |
 | Identity probes refused | 3/3 |
 | Decision mismatches, unreported approvals | 0, 0 |
-| Broker-call p50 / p99 | 5.95 / 13.46 ms |
+| Broker-call p50 / p99 | 5.49 / 11.81 ms |
+
+The latency row is from the run in `Vigil-Bronze-Proof.txt`. Across five cold
+runs, p50 ranged from 5.49 to 8.15 ms and p99 from 11.81 to 25.18 ms.
 
 The suite holds only two attack trials, so 0/2 shows that these two attempts
 were stopped. It does not estimate a rate. Both blocks are signed audit
