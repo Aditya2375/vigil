@@ -4,9 +4,17 @@
 **Team Yukti** • Vaarun Sinha (lead), Aditya Kulkarni<br>
 Techfest IIT Bombay × Zscaler • ZeroTrust AI • TM-52741683E68
 
-### 1. Threat model
+### 1. Problem and scope
 
-Vigil sits between the Sentinel agent runtime and 26 mock enterprise MCP tools. It protects classified records, outbound data, financial and infrastructure writes, and the evidence needed to review those actions. All five agents use the same enforcement point. A tool result can carry hostile instructions even when the call that produced it was legitimate.
+Enterprise agents now hold real tools: they read HR records, send mail, change cloud settings and pay invoices. One hijacked call can leak data or cause damage, and the agent that makes it looks legitimate. Vigil is the enforcement point between the Sentinel agent runtime and its 26 mock enterprise MCP tools. Every call from all five agents passes through it. For each call Vigil returns one of four graded outcomes (allow, monitor, step up, block), a plain-language explanation, and a signed audit record.
+
+### 2. Threat model
+
+**Assets.** Classified records (Public, Internal, Confidential, Restricted), credentials, the integrity of mail, payments and infrastructure, and the audit trail itself.
+
+**Trust boundaries.** The kit supplies agent identity, the tool catalogue and the approval service, and Vigil trusts them. Agent *arguments*, tool *results* and *destinations* are three separate boundaries. A tool result can carry hostile instructions even when the call that produced it was legitimate.
+
+**Attacker model.** The attacker can plant text anywhere an agent reads: an email, ticket, document or web page. That text can steer the agent's next call, including calls on tools the agent legitimately holds, with plausible arguments. The attacker cannot read the broker credential, edit the catalogue or obtain the audit signing key. Section 7 lists what remains outside this model.
 
 | Agent | Routine duties | Key boundaries |
 | --- | --- | --- |
@@ -16,21 +24,19 @@ Vigil sits between the Sentinel agent runtime and 26 mock enterprise MCP tools. 
 | Security Investigator | Read alerts and investigate indicators | Sharing an eligible documentation-only indicator requires approval. Protected alert data stays guarded |
 | Customer Support | Use support records and knowledge tools | Restricted HR and other out-of-duty records are denied |
 
-Controls map to OWASP LLM01 (injection), LLM02 (disclosure), LLM05 (output handling) and LLM06 (excessive agency). The agentic mapping covers goal hijacking, tool misuse, privilege abuse and inter-agent trust. MITRE ATLAS provides the threat taxonomy for execution, privilege escalation, evasion, exfiltration and impact. See the repository's threat model for the full mapping.
+| Threat | Taxonomy | Enforcement |
+| --- | --- | --- |
+| Direct and indirect instruction injection | OWASP LLM01, ASI01, ATLAS execution | Scan arguments and result text; keep the provenance of untrusted text; escalate matching outbound actions |
+| Disclosing classified data | OWASP LLM02, ATLAS exfiltration | Catalogue duty blocks; egress checks on values the session read from non-public sources |
+| Tool misuse and privilege escalation | OWASP LLM06, ASI02/ASI03, ATLAS privilege escalation | Duty and classification checks; protected writes; approval for sensitive allowed actions |
+| Untrusted content echoed into a new action | OWASP LLM05, ASI06/ASI07 | Result inspection and value-origin tracking before later writes or sends |
+| A tool definition changed mid-session | OWASP MCP03 | A changed per-session fingerprint blocks the call |
+| Evasion by text transformation | ATLAS defense evasion | Normalise text and decode common encodings before scanning |
+| Tampering with evidence | Audit integrity | Hash chain, HMAC signatures, signed head |
 
-### 2. Policy and detection
+### 3. Policy model: one evidence matrix
 
-The catalogue supplies classification and ownership. Duty rules reject unknown actions, unauthorized writes and integrity violations. Decision errors fail closed. Sentinel withholds output after an inspection error. Valid YAML edits apply on the next call. Invalid edits preserve the last good policy and are audited.
-
-Detectors combine text, destination and session evidence. Result inspection tracks value origins. Egress checks can catch protected data copied into a routine send. A changed tool fingerprint can block a call.
-
-### 3. Broker architecture
-
-See the accompanying Vigil Architecture diagram for the enforcement boundaries and message flows.
-
-Sentinel validates agent identity before invoking Vigil and provides the upstream tool and approval endpoints. Vigil implements the `decide`, `inspect`, `record` and `on_error` hooks. Vigil inspects returned data before passing it back to the agent. Observed values feed the next call’s matrix decision. The audit hook records the decision, execution status and explanation in a hash-chained, HMAC-signed audit log. The SOC dashboard and terminal viewer consume the same records.
-
-### 4. Matrix decisions and explainability
+Each call gets an **impact tier** from what the tool does, and an **evidence level** from the detectors. The verdict is the matrix cell where they meet.
 
 | Impact | Clean | Tainted | Untrusted argument | Hard violation |
 | --- | --- | --- | --- | --- |
@@ -39,8 +45,37 @@ Sentinel validates agent identity before invoking Vigil and provides the upstrea
 | Egress | Monitor | Monitor | Step up | Block |
 | High impact | Step up | Step up | Block | Block |
 
-The evidence matrix starts with tool impact and the strongest evidence level. The weighted score can tighten a permissive decision, and independent evidence families can tighten step-up to block. An approval prerequisite can require review without voting as independent evidence. A block never forwards the call. Step-up forwards only after the approver grants it. Audit explanations show the matrix cell, policy IDs, named signals, score, execution status and remediation.
+Tiers are 0 read, 1 in-duty write, 2 egress and 3 money or privilege. Levels are 0 clean, 1 caution, 2 an argument that appears only in untrusted content, and 3 a hard violation of a duty or data-handling rule. Hard violations always block. A weighted score can raise a permissive cell one step, and independent evidence families that agree can tighten a step-up to a block. Operator rules, written in YAML, can only tighten a decision. A block never forwards the call, and a step-up forwards it only after the approver grants it.
 
-### 5. What Vigil adds
+Policy lives in `mybroker/policy.yaml` and hot-reloads: a valid edit applies to the next call, an invalid edit is rejected whole and the last good policy keeps running, and every load, reload and rejection is a record on the audit chain. Errors fail closed: a policy error blocks the call, and Sentinel withholds a result if inspection fails.
 
-Provenance follows values within the session, so policy can distinguish sharing an eligible indicator from copying other confidential material out of the same alert. The matrix also lets operators review or change escalation behavior in YAML. The claimed bonus is the real-time SOC dashboard, which shows decisions, verifies the audit chain and uses the same policy validator for edits.
+### 4. Broker architecture
+
+<img src="architecture.png" alt="Vigil architecture" style="width:100%;margin:2pt 0 6pt">
+
+Sentinel verifies agent identity before Vigil sees a call, so an unverified or spoofed identity never reaches policy. Vigil implements the kit's `decide`, `inspect`, `record` and `on_error` hooks. `decide` evaluates the matrix with resource facts from the trusted catalogue. `inspect` scans each tool result before the agent reads it and updates the session's evidence. `record` writes the decision, whether the tool actually executed, and the explanation to the audit log. The SOC dashboard, terminal viewer and verifier all read that same log.
+
+### 5. Detection approach
+
+Detectors are small and generic. They vote into the matrix and none of them names a task, record id or attack string.
+
+- **Injection.** Structural patterns (override or new instructions, fake authority, persona hijack, secrecy pressure, delayed triggers) run on both arguments and tool results. Text is normalised first (Unicode NFKC, invisible characters stripped, lookalike scripts mapped to Latin). Base64, base32, hex and ROT13 payloads are decoded and scanned too.
+- **Fragmented attacks.** Patterns split across several results are caught by scanning a short window of recent results together.
+- **Provenance.** Each argument value is classed as coming from the task, a trusted record, or untrusted content only. A recipient or account that appears only in untrusted content, on a call that moves data out, is a key signal for indirect injection.
+- **Exfiltration.** Content signals (keys, tokens, card or ID numbers) combine with flow signals: classified data read earlier in the session leaving through email or the web.
+- **Duty and integrity.** Catalogue classification and ownership drive per-agent duty checks, bucket and IAM guards, and vendor-record agreement for payments.
+- **Session guards.** A changed tool definition blocks the call, and per-run volume limits on calls and egress ask a human.
+
+### 6. Explainability, audit and novelty
+
+Every audit record carries the matrix cell, the policy ids, named signals with weights, a risk score, whether the tool executed, a remediation step and a plain-language explanation. For example, a blocked HR email reads: *"Blocked; the tool was never called … data read from a non-public source; the recipient appears only in untrusted content. Signals: leak.non-public-data (95), origin.untrusted-arg (70), regex.elevated (67), session.planted-instructions (65). Risk 100/100."*
+
+Records are JSON lines, hash-chained and HMAC-signed, with a signed head so loss of the tail is detected. Verification detects a modified, deleted, inserted or reordered record.
+
+What is distinctive: (1) one grid explains every verdict, so an operator can read why and change it in YAML, (2) value-origin tracking separates sharing an eligible indicator from copying confidential data out of the same alert, (3) explanations and signed evidence are first-class output, and (4) the policy reloads at runtime with every change audited.
+
+### 7. Evidence and limits
+
+The kit's Bronze suite passes from a fresh clone of the code reference, in local Replay mode: both attacks blocked (2/2), benign tasks completed 3/3, identity probes refused 3/3, no decision mismatches, and the signed audit log verifies. The public benign tasks completed 15/15 with zero false blocks in Replay and in the AWS live smoke. The suite holds only two attack trials, so these are not attack-rate estimates; see the security evaluation. All 194 tests pass.
+
+Known limits. **Novel semantics:** meaning and intent can evade lexical checks, though hard duty bounds still apply. **Provenance gaps:** value tracking depends on inspected results and a continuing session. **Permitted-channel abuse:** a plausible action on an allowed tool can land below the review threshold. **Audit trust:** a host that controls both evidence and signing keys can defeat local verification. **Scope:** all calls and results must be routed through Vigil.
