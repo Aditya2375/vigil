@@ -1,7 +1,7 @@
 # Vigil supplementary materials
 ## Round 1 • Team Yukti
 
-Vaarun Sinha (team lead), Aditya Kulkarni • TM-52741683E68<br>
+Vaarun Sinha (team lead), Aditya Kulkarni, Nandini Patil, Rameshwari Satpute • TM-52741683E68<br>
 Techfest IIT Bombay × Zscaler • ZeroTrust AI • ZTA-68B3C3BF4E24
 
 ### Release links

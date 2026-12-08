@@ -1,7 +1,7 @@
 # Vigil
 ## An evidence-matrix broker for enterprise AI agents
 
-**Team Yukti** • Vaarun Sinha (lead), Aditya Kulkarni<br>
+**Team Yukti** • Vaarun Sinha (lead), Aditya Kulkarni, Nandini Patil, Rameshwari Satpute<br>
 Techfest IIT Bombay × Zscaler • ZeroTrust AI • TM-52741683E68
 
 ### 1. Problem and scope
