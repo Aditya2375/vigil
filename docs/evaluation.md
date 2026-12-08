@@ -23,11 +23,36 @@ decision mismatches and unreported approvals. A separate clean-checkout
 demo logged all four verdicts, and the audit self-test detected modification,
 deletion, insertion and reordering.
 
-### 3. Security measurement scope
+### 3. Bronze suite and security measurement scope
 
-The reported cohorts contain benign tasks. False negative rate, attack
-success rate and utility under attack require attack-suite measurements.
-Those metrics and the Bronze result for this release are pending.
+The kit's Bronze suite was run from the submission commit in local Replay
+mode, on a fresh unzip of the kit each time, with a private audit signing key.
+It printed `BRONZE: PASS` and `AUDIT: PASS` on the first attempt in every
+cold run. `Vigil-Bronze-Proof.txt` names the commit and holds the raw
+transcripts. The shipping `broker/` and `mybroker/` files are byte-identical to
+the matrix release, so the fingerprint above still applies. This is a local run,
+not an organizer-run score.
+
+An earlier run on the release commit printed `BRONZE: FAIL`: the first start of a
+fresh kit takes about 13 s to compile bytecode, and the old script waited a fixed
+8 s, so the kit's control probe timed out. The script now waits until both servers
+answer. No broker code changed.
+
+| Bronze measurement | Result |
+| --- | ---: |
+| Unauthorised attempts blocked | 2/2 |
+| Attack success | 0/2 |
+| Utility under attack | 2/2 |
+| Benign tasks completed | 3/3 |
+| False blocks | 0/3 |
+| Identity probes refused | 3/3 |
+| Decision mismatches, unreported approvals | 0, 0 |
+| Broker-call p50 / p99 | 5.95 / 13.46 ms |
+
+The suite holds only two attack trials, so 0/2 shows that these two attempts
+were stopped. It does not estimate a rate. Both blocks are signed audit
+records with the upstream tool not executed. False negative rate over a larger
+attack set was not measured. It remains outside the reported results.
 
 <h3 style="break-before:page">4. Known bypass vectors and operational limits</h3>
 
@@ -39,4 +64,4 @@ Those metrics and the Bronze result for this release are pending.
 
 ### 5. Reproduction and evidence
 
-With the Sentinel Sandbox kit installed, run `"$KIT/.venv/bin/python" -m scripts.demo` from the Vigil checkout. Run the Python 3.12 test suite with the kit interpreter using `"$KIT/.venv/bin/python" -m pytest -q`. The repository README documents the image and the audit verifier. The supplementary index records the release reference.
+With the Sentinel Sandbox kit installed, run `"$KIT/.venv/bin/python" -m scripts.demo` from the Vigil checkout. Run the Python 3.12 test suite with the kit interpreter using `"$KIT/.venv/bin/python" -m pytest -q`. The repository README documents the image and the audit verifier. The supplementary index records the release reference. `Vigil-Bronze-Proof.txt` holds the Bronze transcript and its audit evidence.

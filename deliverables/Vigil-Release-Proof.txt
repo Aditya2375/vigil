@@ -37,4 +37,7 @@ Docker release verification:
   The kit confirmed no tool execution in all three identity probes.
   AUDIT: PASS. The verifier accepted 28 signed records, including the approved step-up.
 
-Bronze gate: release-matched transcript and audit evidence pending.
+Bronze gate (local Replay, from the submission commit named in Vigil-Bronze-Proof.txt):
+  BRONZE: PASS (blocked 2/2, benign 3/3, identity probes refused 3/3, 0 decision mismatches).
+  AUDIT: PASS. Full transcripts and audit evidence: Vigil-Bronze-Proof.txt.
+  The broker/ and mybroker/ files are unchanged since the runtime commit above.

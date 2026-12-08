@@ -22,9 +22,8 @@ The local CLI, demo and judged image use the same evidence matrix. The public
   index and recording plan.
 - [x] Docker image build and offline public Replay. All 15 tasks completed,
   with zero false blocks and a verified signed audit chain.
-- [ ] Obtain and verify the current-revision Bronze transcript and audit
-  proof. The existing transcript is for `103b7fa`, which the existing
-  `submission` tag references.
-- [ ] Record the 5–7 minute release video.
+- [x] Obtain and verify the current-revision Bronze transcript and audit
+  proof, with a README that reproduces it. The older transcript was for `103b7fa`.
+- [ ] Record the 3–5 minute release video (over 5 minutes is not watched).
 - [ ] Update the shared Drive folder, confirm anonymous viewing and submit
   the folder and exact code reference through the Techfest portal.

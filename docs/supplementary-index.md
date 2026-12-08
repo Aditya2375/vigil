@@ -10,7 +10,7 @@ Techfest IIT Bombay × Zscaler • ZeroTrust AI • ZTA-68B3C3BF4E24
 - Exact tested matrix runtime ([matrix-release](https://github.com/Aditya2375/vigil/tree/matrix-release))<br>
   [81ff0564c6a4f93df3387b61315b815f36c206c3](https://github.com/Aditya2375/vigil/tree/81ff0564c6a4f93df3387b61315b815f36c206c3)
 
-The release-matched Bronze transcript and audit evidence are pending, along with the demonstration video.
+The release-matched Bronze transcript and audit evidence are included. The demonstration video is pending.
 
 ### Package inventory
 
@@ -21,7 +21,7 @@ The release-matched Bronze transcript and audit evidence are pending, along with
 | Vigil-Security-Evaluation.pdf | Public Replay and AWS live public measurements, scope and limits |
 | Vigil-Release-Proof.txt | Exact runtime fingerprint, smoke, audit and benchmark checks |
 | Vigil-Additional-Links.pdf | Repository reference, artifact inventory and attribution |
-| Vigil-Bronze-Proof.txt | Release-matched transcript and audit excerpt pending |
+| Vigil-Bronze-Proof.txt | Bronze transcript at the exact commit, with `BRONZE: PASS`, `AUDIT: PASS`, independent audit verification and tamper checks |
 | Vigil-Demo.mp4 | Current release recording pending |
 
 ### Reproduction
