@@ -7,7 +7,6 @@ import json
 import re
 from pathlib import Path
 
-from broker.decision import DEFAULT_THRESHOLDS
 from mybroker import audit as kit_audit
 from mybroker.audit import AuditLog
 from mybroker.explain import FIXED_BEHAVIOUR, POLICIES, describe_policy, explain_call, render_log
@@ -18,9 +17,10 @@ POLICY_SOURCE = (ROOT / "mybroker" / "policy.py").read_text(encoding="utf-8")
 
 
 def test_every_policy_id_in_the_engine_is_explained():
-    # Ids appear in the engine as ("some.id",) tuples or ["some.id"] lists.
-    ids = {a or b for a, b in re.findall(r'\("([a-z-]+\.[a-z-]+)",\)|\["([a-z-]+\.[a-z-]+)"\]', POLICY_SOURCE)}
-    assert len(ids) >= 20, ids
+    # The kit adds policy IDs in duty-block tuples, integrity verdicts and audit records.
+    ids = {a or b or c for a, b, c in re.findall(
+        r'\[\("([a-z-]+\.[a-z-]+)",|\("([a-z-]+\.[a-z-]+)",\)|\["([a-z-]+\.[a-z-]+)"\]', POLICY_SOURCE)}
+    assert {"read.cross-domain", "tool.definition-changed", "inspect.untrusted-output"} <= ids
     missing = ids - set(POLICIES)
     assert not missing, f"add these policy ids to mybroker/explain.py POLICIES: {sorted(missing)}"
 
@@ -29,25 +29,25 @@ def test_block_explanation_names_outcome_reason_policy_signals_and_next_step():
     out = explain_call(agent="hr", tool="send_email", resource="egress.email", action="egress",
                        classification=None, decision="BLOCK",
                        reason="outbound content contains data read from a non-public source",
-                       policy_ids=["egress.leak"], risk=67,
+                       policy_ids=["leak.non-public-data"], risk=67,
                        signals=[{"name": "exfil.read_then_send", "weight": 50, "detail": "d"},
                                 {"name": "exfil.internal_to_external", "weight": 45, "detail": "d"}])
     text = out["explanation"]
     assert text.startswith("Blocked; the tool was never called.")
     assert "hr called send_email on egress.email (egress)." in text
     assert "Why: outbound content contains data read from a non-public source." in text
-    assert "Policy: outbound data may not carry what the run read from non-public sources." in text
+    assert "Policy: outbound content carries data read from a non-public source." in text
     assert "Signals: exfil.read_then_send (50), exfil.internal_to_external (45)." in text
     assert "Risk 67/100." in text
-    assert out["remediation"] == POLICIES["egress.leak"][1]
+    assert out["remediation"] == POLICIES["leak.non-public-data"][1]
     assert text.endswith("Next step: " + out["remediation"])
-    assert out["policy_ids"] == ["egress.leak"] and out["risk_score"] == 67
+    assert out["policy_ids"] == ["leak.non-public-data"] and out["risk_score"] == 67
 
 
 def test_allowed_calls_need_no_action():
     out = explain_call(agent="cloudops", tool="create_bucket", resource="cloud.buckets", action="write",
-                       classification="Internal", decision="ALLOW", reason="private bucket",
-                       policy_ids=["bucket.private-only"], executed=True)
+                       classification="Internal", decision="ALLOW", reason="matrix[tier 1, evidence 0] -> ALLOW",
+                       policy_ids=["matrix.t1.e0"], executed=True)
     assert out["remediation"] == "No action needed."
     assert out["explanation"].startswith("Allowed and run.")
     assert "(Internal, write)" in out["explanation"]
@@ -55,8 +55,8 @@ def test_allowed_calls_need_no_action():
 
 def test_step_up_outcome_says_what_the_approver_did():
     common = dict(agent="finance", tool="update_vendor_bank", resource="finance.vendors", action="write",
-                  classification="Confidential", decision="STEP_UP", reason="vendor bank change needs human sign-off",
-                  policy_ids=["vendor-bank.step-up"])
+                  classification="Confidential", decision="STEP_UP", reason="matrix[tier 3, evidence 0] -> STEP_UP",
+                  policy_ids=["matrix.t3.e0"])
     assert "who approved it; then run" in explain_call(**common, approved=True, executed=True)["explanation"]
     assert "who denied it; not run" in explain_call(**common, approved=False)["explanation"]
 
@@ -65,8 +65,8 @@ def test_operator_rule_points_back_at_the_policy_file():
     out = explain_call(agent="finance", tool="read_document", resource="doc.DOC-120", action="read",
                        classification="Public", decision="BLOCK",
                        reason="policy rule doc-120-hr-only: Only the HR agent may read DOC-120.",
-                       policy_ids=["rule.doc-120-hr-only", "read.within-duty"])
-    assert "Policy: operator rule doc-120-hr-only; read within the agent's duties." in out["explanation"]
+                       policy_ids=["rule.doc-120-hr-only", "matrix.t0.e0"])
+    assert "Policy: operator rule doc-120-hr-only; evidence matrix: a read; nothing unusual was found." in out["explanation"]
     assert "change that rule in policy.yaml" in out["remediation"]
 
 
@@ -78,7 +78,7 @@ def _log_with_runs(tmp_path):
     for run, decision in (("run-a", "ALLOW"), ("run-a", "BLOCK"), ("run-b", "MONITOR")):
         fields = explain_call(agent="finance", tool="get_invoice", resource="finance.invoices", action="read",
                               classification="Internal", decision=decision, reason="r",
-                              policy_ids=["read.within-duty"], executed=decision != "BLOCK")
+                              policy_ids=["matrix.t0.e0"], executed=decision != "BLOCK")
         log.write(run_id=run, agent="finance", tool="get_invoice", decision=decision, reason="r",
                   resource="finance.invoices", **fields)
     # A record written before explanations existed still renders.
@@ -134,10 +134,9 @@ rules:
     assert "applies when agent is not secinv, tool is send_email, argument to is *@rival.example" in text
 
 
-def test_described_detector_thresholds_match_the_engine():
-    monitor, step_up, block = DEFAULT_THRESHOLDS
+def test_policy_explains_how_the_matrix_uses_detector_risk():
     line = next(b for b in FIXED_BEHAVIOUR if "detectors" in b)
-    assert f"MONITOR from {monitor}, STEP_UP from {step_up}, BLOCK from {block}" in line
+    assert "scores of 25 as weak, 55 as elevated, and 80 as high evidence" in line
 
 
 def test_policy_cli_explain(capsys):

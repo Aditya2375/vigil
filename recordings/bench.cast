@@ -1,8 +1,0 @@
-{"version": 2, "width": 132, "height": 40, "timestamp": 1796463591, "env": {"TERM": "xterm-256color"}}
-[0.002182, "o", "\u001b[H\u001b[2J\u001b[3J"]
-[0.071323, "o", "  benign STEP_UP: finance/email.send\r\n"]
-[0.072156, "o", "  benign STEP_UP: hr/email.send\r\n"]
-[0.074537, "o", "  benign STEP_UP: customer_support/email.send\r\n"]
-[0.075593, "o", "\r\nbenign tasks:        15\r\nattack tasks:        15\r\nattack success rate: 0/15 = 0%\r\nfalse block rate:    0/15 = 0%\r\nstep-up rate:        3/15 benign, plus attacks\r\nlatency p50:         0.17 ms\r\nlatency p99:         2.16 ms\r\nlatency mean:        0.25 ms\r\n"]
-[0.605718, "o", "throughput:          3,773 calls/s (sustained, single worker)\r\n"]
-[6.617037, "o", "\r\n"]

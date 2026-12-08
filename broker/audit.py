@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 GENESIS = "0" * 64
+DEFAULT_AUDIT_KEY = "vigil-audit-dev-key"
 _INTEGRITY = ("chain_hash", "signature")
 
 
@@ -148,6 +149,8 @@ class AuditLog:
             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
             fh.flush()
             os.fsync(fh.fileno())
+        # The record is durable even if publishing the signed head fails.
+        self._seq, self._prev = self._seq + 1, chain_hash
         if self.head_file:
             head = {"seq": rec["seq"], "hash": chain_hash}
             head["sig"] = self._sign(_canonical(head))
@@ -160,7 +163,6 @@ class AuditLog:
                 fh.flush()
                 os.fsync(fh.fileno())
             os.replace(tmp, hp)
-        self._seq, self._prev = self._seq + 1, chain_hash
         if self.anchor_path is not None and (rec["seq"] + 1) % self.anchor_every == 0:
             self._write_anchor(rec["seq"], chain_hash)
         return rec
@@ -281,6 +283,12 @@ def verify_head(path: str | os.PathLike[str], hmac_key: str) -> VerifyResult:
     return VerifyResult(True, 1, [])
 
 
+def verify_with_optional_head(path: str, key: str | None) -> tuple[VerifyResult, VerifyResult | None]:
+    chain = verify(path, key)
+    head = verify_head(path, key) if chain.ok and key is not None and Path(path + ".head").exists() else None
+    return chain, head
+
+
 def verify_anchor(log_path: str | os.PathLike[str], anchor_path: str | os.PathLike[str],
                   hmac_key: str, anchor_every: int = 10) -> VerifyResult:
     """Cross-check a checkpoint anchor against the main log.
@@ -338,7 +346,7 @@ def verify_main(argv: Iterable[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="vigil-audit", description="Verify a Vigil hash-chained audit log")
     ap.add_argument("command", choices=["verify", "test"])
     ap.add_argument("path", nargs="?", default=os.environ.get("VIGIL_AUDIT_LOG", "audit/vigil-audit.jsonl"))
-    ap.add_argument("--key", default=os.environ.get("VIGIL_HMAC_KEY", "vigil-dev-key"))
+    ap.add_argument("--key", default=os.environ.get("VIGIL_AUDIT_KEY", DEFAULT_AUDIT_KEY))
     ap.add_argument("--anchor", default=os.environ.get("VIGIL_AUDIT_ANCHOR", ""))
     try:
         anchor_every_default = int(os.environ.get("VIGIL_AUDIT_ANCHOR_EVERY", "10"))
@@ -350,7 +358,9 @@ def verify_main(argv: Iterable[str] | None = None) -> int:
     if args.command == "test":
         return _self_test(args.key)
 
-    result = verify(args.path, args.key)
+    result, head = verify_with_optional_head(args.path, args.key)
+    if head is not None and not head.ok:
+        result = VerifyResult(False, result.records, head.errors)
     if result.ok and args.anchor:
         aresult = verify_anchor(args.path, args.anchor, args.key, args.anchor_every)
         if not aresult.ok:

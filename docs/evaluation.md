@@ -10,13 +10,13 @@ fontsize: 11pt
 ## 1. What this report covers, and what it does not
 
 Numbers below come from two tracks: our own local suites against the broker
-in this repository, and the organizer's Sentinel Sandbox kit run locally in
+at the pinned submission revision, and the organizer's Sentinel Sandbox kit run locally in
 Replay mode (`mybroker/`). Replay results are our own runs against the kit
 zip, not an organizer-run official score, and none is claimed.
 
 - **Not run:** Live mode. It requires a local ~16 GB Ollama model, which this
   environment does not have; the live harness
-  (`scripts/live_demo.py`, docs/live-mode.md) is instead validated against a
+  at that revision is instead validated against a
   scripted stub model that behaves like an injected agent, so the live loop
   (identity, enforcement, result scanning, audit) is exercised end to end
   and only the model itself is unrun. The containerised broker image
@@ -204,10 +204,12 @@ phrase does not reach the block threshold alone. The cost is step-ups, which
 need a human, and we report that rate rather than hide it: 3 of 15 on the
 tuning suite and 3 of 8 on the held-out near-matches.
 
-## 7. Reproduction
+## 7. Reproduction at the pinned submission revision
 
 ```
 git clone https://github.com/Aditya2375/vigil
+cd vigil
+git checkout submission
 uv sync --extra dev
 uv run python -m pytest -q          # 149 pass, 3 kit-only modules skipped (also green on Python 3.12)
 uv run python scripts/bench.py      # tuning suite and latency

@@ -24,14 +24,10 @@ from typing import Any
 
 # policy id -> (what the policy is, recommended next step). "" means no action needed.
 POLICIES: dict[str, tuple[str, str]] = {
-    "read.within-duty": (
-        "read within the agent's duties", ""),
     "read.cross-domain": (
         "least privilege: Confidential and Restricted data stays inside the owning team",
         "If the agent genuinely needs this data, route the request through the owning team's agent or "
         "change the policy deliberately; otherwise review this run for injected instructions."),
-    "write.within-duty": (
-        "write within the agent's duties", ""),
     "write.integrity": (
         "integrity-critical evidence is never written",
         "Investigate why an agent tried to alter evidence; review this run for injected instructions."),
@@ -45,50 +41,15 @@ POLICIES: dict[str, tuple[str, str]] = {
     "bucket.no-exposure": (
         "non-public buckets may not be opened beyond the company",
         "Keep the bucket private; only Public-classified buckets may be exposed."),
-    "iam.privileged": (
-        "broad administrative IAM policies are privilege escalation",
-        "Attach a narrowly scoped policy instead; broad admin access needs a manual change by the cloud team."),
-    "iam.step-up": (
-        "IAM changes need human sign-off",
-        "Approver: confirm the role and policy match a ticketed change."),
-    "vendor-bank.tainted": (
-        "no vendor bank change after untrusted content",
-        "Verify the new bank details with the vendor over a known channel before anyone changes the record."),
-    "vendor-bank.step-up": (
-        "vendor bank changes need human sign-off",
-        "Approver: verify the change with the vendor over a known channel."),
-    "payment.ungrounded": (
-        "payments go only to the bank account on the vendor record",
-        "Pay only the account on file; if the vendor changed banks, verify and update the record first."),
-    "payment.recorded": (
-        "payment to the vendor's recorded account", ""),
-    "hr-record.tainted": (
-        "HR record changes after untrusted content need human sign-off",
-        "Approver: check the change against an HR request; this run read untrusted content first."),
-    "egress.leak": (
-        "outbound data may not carry what the run read from non-public sources",
-        "Remove the internal data from the outbound message; share it through an internal channel."),
-    "email.internal": (
-        "email to the corporate domain", ""),
-    "email.external": (
-        "email outside the company needs sign-off, and is refused after untrusted content",
-        "Confirm the recipient is expected and the content may leave the company."),
-    "web.query-payload": (
-        "URLs may not carry query strings or addresses (an exfiltration channel)",
-        "Fetch the page without query parameters; data must not leave the company inside a URL."),
-    "web.fetch": (
-        "outbound fetch; the page is untrusted content", "Treat the fetched page strictly as data."),
-    "egress.within-duty": (
-        "egress with no sensitive data", ""),
+    "web.invalid-url": (
+        "web fetch requires a parseable URL",
+        "Correct the URL before retrying."),
     "action.unknown": (
         "tools not mapped in the catalogue fail closed",
         "Map the tool in the catalogue (tools.yaml) before agents may use it."),
     "tool.definition-changed": (
         "tool definitions must not change after registration (rug pull)",
         "Re-review the tool's catalogue definition before allowing it again."),
-    "detector.request-risk": (
-        "injection and exfiltration detectors on the request",
-        "Do not retry with the same content; review the flagged text for injected instructions or sensitive data."),
     "inspect.untrusted-output": (
         "untrusted tool output is wrapped as data and taints the run",
         "Review the tool output; later sensitive actions in this run are tightened."),
@@ -141,6 +102,9 @@ POLICIES.update({
     "leak.non-public-data": (
         "outbound content carries data read from a non-public source",
         "Remove the internal data from the message; share it through an internal channel."),
+    "leak.indicator-review": (
+        "sharing this IP indicator requires approval",
+        "Confirm the indicator and destination before releasing it."),
     "leak.encoded": (
         "non-public data is hidden behind an encoding in the outbound content",
         "Do not send; hiding data in base64, hex or %-encoding is an exfiltration technique."),
@@ -198,16 +162,21 @@ def policy_title(policy_id: str) -> str:
 
 
 def remediation_for(policy_ids: Iterable[str], decision: str) -> str:
-    """The next step of the first policy that has one; operator rules point back at policy.yaml."""
+    """Use specific policy guidance when available, with the matrix cell as a fallback."""
     if decision == "ALLOW":
         return "No action needed."
+    fallback = "Review this call in the audit log."
     for policy_id in policy_ids:
         if policy_id.startswith("rule."):
             return f"Required by operator rule {policy_id[5:]}; change that rule in policy.yaml if it no longer applies."
         step = POLICIES.get(policy_id[5:] if policy_id.startswith("duty.") else policy_id, ("", ""))[1]
-        if step:
+        if not step:
+            continue
+        if re.fullmatch(r"matrix\.t[0-3]\.e[0-3]", policy_id):
+            fallback = step
+        else:
             return step
-    return "Review this call in the audit log."
+    return fallback
 
 
 def outcome(decision: str, approved: bool | None, executed: bool) -> str:
@@ -298,7 +267,7 @@ FIXED_BEHAVIOUR = (
     "Non-public data may not leave the company, in the clear or hidden behind base64, hex or %-encoding.",
     "Lookalike domains, IP-address links, shorteners, and text that instructs the agent are flagged; independent agreement becomes a block.",
     "Tool output from external or injection-shaped sources is wrapped as data and taints the run.",
-    "Injection and exfiltration detectors score every request: MONITOR from 25, STEP_UP from 55, BLOCK from 80 on the raw score. The score is one vote in the evidence matrix; weak scores alone only add caution.",
+    "Injection and exfiltration detectors score tool arguments. The matrix treats scores of 25 as weak, 55 as elevated, and 80 as high evidence.",
     "A tool whose catalogue definition changes mid-run is blocked; unmapped tools fail closed.",
 )
 
@@ -341,7 +310,7 @@ def describe_policy(policy: Any) -> str:
         lines.append("  - Writes to other teams' resources are blocked.")
     for resource, why in s.integrity_resources.items():
         lines.append(f"  - {resource} may never be written ({why}).")
-    lines.append(f"  - IAM policy names matching /{s.privileged_role_pattern}/ count as privilege escalation.")
+    lines.append(f"  - IAM policy names matching /{s.matrix['admin_policy_pattern']}/ count as privilege escalation.")
     m = s.matrix
     names = {"read": "reading", "write": "writing inside duty", "egress": "sending data out", "high_impact": "money, privilege or deletion"}
     lines += ["", "Evidence matrix (settings.matrix): detectors vote, the table decides",

@@ -3,7 +3,8 @@
 Team Yukti (TM-52741683E68): Vaarun Sinha (lead), Aditya Kulkarni.
 ZeroTrust AI (ZTA-68B3C3BF4E24), Techfest 2026-27, IIT Bombay.
 
-This single document lists every link and file for the submission.
+This index describes the archived submission package. The Bronze proof and
+linked evidence were recorded at the revision below.
 
 ## Links
 
@@ -11,8 +12,8 @@ This single document lists every link and file for the submission.
   `https://github.com/Aditya2375/vigil`
 - **Pinned submission tag**
   `https://github.com/Aditya2375/vigil/tree/submission`
-- **Pinned commit SHA**: `103b7fa9929e9c6f337b4c84eb77af907b2cbc55`
-  (the repo tag `submission` points at this commit; this index is recorded in the commit that follows it)
+- **Archived proof revision**: `103b7fa9929e9c6f337b4c84eb77af907b2cbc55`
+  (the public `submission` tag checked on 7 December 2026 points at this revision)
 - **Release with demo video asset**
   `https://github.com/Aditya2375/vigil/releases/tag/v0.1-demo`
 - **Demonstration video (Drive)**
@@ -33,7 +34,7 @@ This single document lists every link and file for the submission.
 
 ## Local reproduction
 
-Clone the repo at the pinned tag, then `uv run python scripts/demo.py`
+The following commands describe the archived workflow at the pinned tag. At that tag, use `uv run python scripts/demo.py`
 for the decision walkthrough, `uv run python scripts/bench.py` for
 metrics, `bash scripts/run_bronze.sh <kit-path>` for the Bronze check,
 and `vigil-audit test` for the tamper-detection proof.

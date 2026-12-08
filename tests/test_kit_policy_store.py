@@ -48,6 +48,27 @@ def test_shipped_policy_reproduces_engine_defaults():
     assert policy.rules == ()
 
 
+def test_reviewable_indicators_require_individual_addresses():
+    text = "version: 1\nsettings:\n  reviewable_indicators: ['2001:0db8::1']\n"
+    assert parse_policy(text).settings.reviewable_indicators == {"2001:db8::1"}
+    with pytest.raises(PolicyError, match="individual IP addresses"):
+        parse_policy(text.replace("2001:0db8::1", "198.51.100.0/24"))
+
+
+def test_old_iam_pattern_is_normalized_and_conflicts_are_rejected():
+    old = "version: 1\nsettings:\n  privileged_role_pattern: '^SupportPolicy$'\n"
+    policy = parse_policy(old)
+    assert policy.settings.matrix_config.admin_re.fullmatch("SupportPolicy")
+    with pytest.raises(PolicyError, match="Conflicting IAM patterns"):
+        parse_policy(old + "  matrix:\n    admin_policy_pattern: '^OtherPolicy$'\n")
+
+
+@pytest.mark.parametrize("section,value", [("settings", "[]"), ("rules", "false")])
+def test_invalid_empty_section_is_not_treated_as_omitted(section, value):
+    with pytest.raises(PolicyError, match=section):
+        parse_policy(f"version: 1\n{section}: {value}\n")
+
+
 def test_edit_applies_without_restart(tmp_path):
     path = tmp_path / "policy.yaml"
     _write(path, "version: 1\n")

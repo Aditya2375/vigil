@@ -38,8 +38,8 @@ settings:
   integrity_resources:
     security.audit-log: "audit log is integrity-critical evidence; deletion is never permitted"
 
-  # IAM policy names that count as privilege escalation (case-insensitive regex).
-  privileged_role_pattern: 'administrator|fullaccess|poweruser|\*|(?<![a-z])(owner|root|admin)(?![a-z])'
+  # Exact IP indicators that an operator has cleared for case-by-case external review.
+  reviewable_indicators: []
 
   # The evidence matrix (broker/matrix.py): many small detectors vote, a table decides.
   # Rows are the impact of the call, columns are the strongest evidence found:

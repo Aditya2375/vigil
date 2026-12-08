@@ -1,4 +1,7 @@
 import json
+
+import pytest
+
 from mybroker.audit import AuditLog, verify
 
 
@@ -35,6 +38,22 @@ def test_truncation_detected_with_head(tmp_path):
     p = _log(tmp_path)
     p.write_text("\n".join(p.read_text().splitlines()[:-1]) + "\n")
     assert verify(str(p))
+
+
+def test_signed_head_write_failure_does_not_break_later_appends(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    log = AuditLog(str(path))
+    fields = {"run_id": "r", "agent": "finance", "tool": "t", "decision": "ALLOW", "reason": "checked"}
+    log.write(**fields)
+    temp_head = tmp_path / "audit.jsonl.head.tmp"
+    temp_head.mkdir()
+    with pytest.raises(IsADirectoryError):
+        log.write(**fields)
+    assert verify(str(path))  # the signed head still names the preceding record
+
+    temp_head.rmdir()
+    assert log.write(**fields)["seq"] == 2
+    assert verify(str(path)) == []
 
 
 def test_anchor_cross_verification(tmp_path):

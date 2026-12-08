@@ -33,46 +33,28 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from broker import audit as audit_mod
 
-DECISIONS = ("ALLOW", "ALLOW_WITH_MONITORING", "STEP_UP_VALIDATION", "BLOCK")
+DECISIONS = ("ALLOW", "MONITOR", "STEP_UP", "BLOCK")
 DECISION_SHORT = {
     "ALLOW": "ALLOW",
-    "ALLOW_WITH_MONITORING": "MONITOR",
-    "STEP_UP_VALIDATION": "STEP-UP",
+    "MONITOR": "MONITOR",
+    "STEP_UP": "STEP-UP",
     "BLOCK": "BLOCK",
 }
 # Decision -> theme role. These are status colors (good .. critical), the same
 # mapping the web dashboard uses, and they always travel with an icon + label.
 DECISION_ROLE = {
     "ALLOW": "good",
-    "ALLOW_WITH_MONITORING": "warning",
-    "STEP_UP_VALIDATION": "serious",
+    "MONITOR": "warning",
+    "STEP_UP": "serious",
     "BLOCK": "critical",
 }
 DECISION_CYCLE = [None, *DECISIONS]
-FLAGGED = frozenset({"BLOCK", "STEP_UP_VALIDATION", "ALLOW_WITH_MONITORING"})
-
-# The Sentinel kit logs its own vocabulary: event "call" with MONITOR/STEP_UP
-# where the standalone broker writes event "decision" with
-# ALLOW_WITH_MONITORING/STEP_UP_VALIDATION. Normalise at parse time so counts,
-# filters, icons and colours work on kit logs too; the kit's raw value is kept
-# in _kit_decision (hidden from search and the detail pane).
-_KIT_DECISION = {"MONITOR": "ALLOW_WITH_MONITORING", "STEP_UP": "STEP_UP_VALIDATION"}
-_DECISION_EVENTS = ("decision", "call")
-
-
-def _normalise(r: dict) -> dict:
-    if r.get("event") == "call":
-        d = r.get("decision")
-        if d in _KIT_DECISION:
-            r["_kit_decision"] = d
-            r["decision"] = _KIT_DECISION[d]
-    return r
-
+FLAGGED = frozenset({"BLOCK", "STEP_UP", "MONITOR"})
 
 HIGH_RISK = 70   # risk bar turns critical at or above this
 MID_RISK = 40    # ... and warning at or above this
 # Integrity fields are noise in search and detail views; verification owns them.
-_HIDDEN_FIELDS = frozenset({"chain_hash", "prev_hash", "signature", "_kit_decision"})
+_HIDDEN_FIELDS = frozenset({"chain_hash", "prev_hash", "signature"})
 
 
 # ---------------------------------------------------------------------------
@@ -97,16 +79,16 @@ class Glyphs:
 
 
 UNICODE = Glyphs(
-    icons={"ALLOW": "✓", "ALLOW_WITH_MONITORING": "◉", "STEP_UP_VALIDATION": "▲", "BLOCK": "✕"},
+    icons={"ALLOW": "✓", "MONITOR": "◉", "STEP_UP": "▲", "BLOCK": "✕"},
     bar="▏▎▍▌▋▊▉█", spark="▁▂▃▄▅▆▇█",
-    mix={"ALLOW": "█", "ALLOW_WITH_MONITORING": "▓", "STEP_UP_VALIDATION": "▒", "BLOCK": "░"},
+    mix={"ALLOW": "█", "MONITOR": "▓", "STEP_UP": "▒", "BLOCK": "░"},
     sel="▌", dot="●", sep="│", logo="◆", more="…", enter="⏎", updown="↑↓",
     box="─│╭╮╰╯┃", rule="━",
 )
 ASCII = Glyphs(
-    icons={"ALLOW": "+", "ALLOW_WITH_MONITORING": "o", "STEP_UP_VALIDATION": "^", "BLOCK": "x"},
+    icons={"ALLOW": "+", "MONITOR": "o", "STEP_UP": "^", "BLOCK": "x"},
     bar="#", spark=" .:-=+*#",
-    mix={"ALLOW": "=", "ALLOW_WITH_MONITORING": "o", "STEP_UP_VALIDATION": "^", "BLOCK": "X"},
+    mix={"ALLOW": "=", "MONITOR": "o", "STEP_UP": "^", "BLOCK": "X"},
     sel=">", dot="*", sep="|", logo="#", more="~", enter="Enter", updown="j/k",
 )
 
@@ -182,7 +164,7 @@ def risk_role(risk) -> str:
 # Column layout. Fixed widths, plus flexible AGENT / TOOL / SIGNALS columns
 # that share whatever the terminal leaves over.
 _FIXED = (("seq", "SEQ", 5, ">"), ("time", "TIME", 8, "<"), ("event", "EVENT", 13, "<"),
-          ("decision", "DECISION", 9, "<"), ("risk", "RISK", 9, "<"))
+          ("decision", "DECISION", 9, "<"), ("risk", "SCORE", 9, "<"))
 _ORDER = ("seq", "time", "event", "agent", "tool", "decision", "risk", "signals")
 
 
@@ -228,13 +210,14 @@ def cell_segments(r: dict, key: str, width: int, g: Glyphs) -> list[tuple[str, s
             return [(_fit(f"{g.icons[d]} {DECISION_SHORT[d]}", width, g.more), DECISION_ROLE[d])]
         return [(_fit(_safe(d or ""), width, g.more), "dim")]
     if key == "risk":
-        risk = r.get("risk")
+        risk = r.get("risk_score")
         if not isinstance(risk, (int, float)):
             return [(" " * width, "text")]
         bw = max(1, width - 4)
         return [(risk_bar(risk, bw, g), risk_role(risk)), (f"{int(risk):>4}"[: width - bw], "text")]
     if key == "signals":
-        sig = ", ".join(_safe(s) for s in (r.get("signals") or []))
+        sig = ", ".join(_safe(signal["name"]) for signal in (r.get("signals") or [])
+                        if isinstance(signal, dict) and "name" in signal)
         return [(_fit(sig, width, g.more), "dim")]
     return [(" " * width, "text")]
 
@@ -274,7 +257,7 @@ def decision_counts(records: list[dict]) -> dict[str, int]:
     counts = {d: 0 for d in DECISIONS}
     for r in records:
         d = r.get("decision")
-        if r.get("event") in _DECISION_EVENTS and d in counts:
+        if r.get("event") == "call" and d in counts:
             counts[d] += 1
     return counts
 
@@ -307,10 +290,9 @@ def verify_log_status(log_path: str) -> tuple[bool, str, str, str]:
     Returns (ok, chain_label, status_kind, status_text). With no key in the
     environment only the hash chain is verified and the message says so;
     HMAC signatures and the signed .head file (tail-truncation guard) are
-    checked when a key is set. Reads VIGIL_AUDIT_KEY, then VIGIL_HMAC_KEY
-    (the standalone broker's variable)."""
-    key = os.environ.get("VIGIL_AUDIT_KEY") or os.environ.get("VIGIL_HMAC_KEY") or None
-    result = audit_mod.verify(log_path, key)
+    checked when VIGIL_AUDIT_KEY is set."""
+    key = os.environ.get("VIGIL_AUDIT_KEY") or None
+    result, head = audit_mod.verify_with_optional_head(log_path, key)
     if not result.ok:
         return (False, "CHAIN BROKEN", "err",
                 "Chain broken: " + "; ".join(_safe(e) for e in result.errors[:2]))
@@ -319,8 +301,7 @@ def verify_log_status(log_path: str) -> tuple[bool, str, str, str]:
         return (True, "chain ok", "ok",
                 f"Chain verified: {n} records, hash chain intact "
                 "(no key set; HMAC signatures and signed head not checked)")
-    if os.path.exists(log_path + ".head"):
-        head = audit_mod.verify_head(log_path, key)
+    if head is not None:
         if not head.ok:
             return (False, "HEAD BROKEN", "err",
                     "Signed head broken: " + "; ".join(_safe(e) for e in head.errors[:2]))
@@ -367,24 +348,23 @@ class LogTail:
     def poll(self) -> bool:
         """Pick up changes on disk. Returns True if `records` changed."""
         try:
-            st = os.stat(self.path)
+            with open(self.path, "rb") as f:
+                st = os.fstat(f.fileno())
+                ident = (st.st_dev, st.st_ino)
+                changed = self._ident is not None and (ident != self._ident or st.st_size < self._offset)
+                if changed:
+                    self._reset()
+                self._ident = ident
+                if st.st_size == self._offset:
+                    return changed
+                f.seek(self._offset)
+                data = f.read()
         except OSError:
             if self.records or self._ident is not None:
                 self._reset()
                 self._ident = None
                 return True
             return False
-        ident = (st.st_dev, st.st_ino)
-        changed = False
-        if self._ident is not None and (ident != self._ident or st.st_size < self._offset):
-            self._reset()
-            changed = True
-        self._ident = ident
-        if st.st_size == self._offset:
-            return changed
-        with open(self.path, "rb") as f:
-            f.seek(self._offset)
-            data = f.read()
         self._offset += len(data)
         lines = (self._partial + data).split(b"\n")
         self._partial = lines.pop()
@@ -398,7 +378,7 @@ class LogTail:
                 self.bad_lines += 1
                 continue
             if isinstance(rec, dict):
-                self.records.append(_normalise(rec))
+                self.records.append(rec)
                 changed = True
             else:
                 self.bad_lines += 1
@@ -654,14 +634,14 @@ def _draw_stats(scr, y: int, w: int, t: Theme, g: Glyphs, records: list[dict], b
     if bad:
         segs += [(f"{g.icons['BLOCK']} {bad} unparseable", t.fg["critical"])]
     end = _segments(scr, y, 0, segs, w - 1)
-    # Sparkline of recent decision risk, right-aligned, if there is room.
-    risks = [r.get("risk") for r in records if r.get("event") in _DECISION_EVENTS]
+    # Sparkline of recent matrix scores.
+    risks = [r.get("risk_score") for r in records if r.get("event") == "call"]
     room = w - 2 - end - 8
     if room >= 10 and risks:
         n = min(40, room)
         spark = sparkline(risks, n, g)
         x = w - 2 - len(spark) - 6
-        x = _put(scr, y, x, "risk ", t.fg["dim"])
+        x = _put(scr, y, x, "score ", t.fg["dim"])
         last = next((v for v in reversed(risks) if isinstance(v, (int, float))), None)
         _put(scr, y, x, spark, t.fg[risk_role(last)] if last is not None else t.fg["dim"])
 

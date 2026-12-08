@@ -5,5 +5,10 @@ audit/
 *.jsonl
 !tests/**/*.jsonl
 .pytest_cache/
-video/*.mp4
+/.sentinel/
+/runs/
+/trainset/
+/docs/gold-plan-and-training-research.md
+/video/
+/recordings/
 dist/

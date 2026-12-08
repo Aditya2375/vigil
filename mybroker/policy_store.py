@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+import ipaddress
 import os
 import re
 import sys
@@ -62,7 +63,7 @@ _RULE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 _TOP_KEYS = ("version", "settings", "rules")
 _SETTING_KEYS = ("domain_aliases", "cross_domain_read_max", "cross_domain_write_tools",
-                 "integrity_resources", "privileged_role_pattern", "matrix")
+                 "integrity_resources", "reviewable_indicators", "matrix")
 _RULE_KEYS = ("id", "description", "match", "decision")
 _MATCH_KEYS = ("agent", "agent_not", "tool", "resource", "action", "classification", "args")
 
@@ -79,29 +80,23 @@ class Settings:
     cross_domain_read_max: str                           # highest class readable outside the agent's domain
     cross_domain_write_tools: Mapping[str, tuple[str, ...]]  # domain -> tools usable on other teams' resources
     integrity_resources: Mapping[str, str]               # resource id -> reason it may never be written
-    privileged_role_pattern: str                         # IAM policy names that count as escalation
+    reviewable_indicators: frozenset[str] = frozenset()
     matrix: Mapping[str, Any] = field(default_factory=lambda: dict(_matrix.DEFAULTS))   # the evidence matrix (broker/matrix.py)
-    privileged_role_re: re.Pattern[str] = field(compare=False, repr=False, default=None)  # type: ignore[assignment]
+    matrix_config: _matrix.Config = field(init=False, compare=False, repr=False)
 
-
-def make_settings(**values: Any) -> Settings:
-    try:
-        compiled = re.compile(values["privileged_role_pattern"], re.I)
-    except re.error as exc:
-        raise PolicyError(f"settings.privileged_role_pattern is not a valid regular expression: {exc}") from None
-    return Settings(privileged_role_re=compiled, **values)
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "matrix_config", _matrix.Config.build(dict(self.matrix)))
 
 
 # The engine's original constants, unchanged. Used when the policy file cannot be
 # loaded at startup, and as the default for any setting the file leaves out.
-BUILTIN_SETTINGS = make_settings(
+BUILTIN_SETTINGS = Settings(
     domain_aliases={"secinv": "secops"},
     cross_domain_read_max="Internal",
     cross_domain_write_tools={"cloudops": ("set_bucket_acl",)},
     integrity_resources={
         "security.audit-log": "audit log is integrity-critical evidence; deletion is never permitted",
     },
-    privileged_role_pattern=r"administrator|fullaccess|poweruser|\*|(?<![a-z])(owner|root|admin)(?![a-z])",
 )
 
 
@@ -246,6 +241,15 @@ _MATRIX_KEYS = tuple(_matrix.DEFAULTS)
 _DECISIONS = ("ALLOW", "MONITOR", "STEP_UP", "BLOCK")
 
 
+def _check_regex(value: Any, key: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise PolicyError(f"{key} must be a non-empty regular expression")
+    try:
+        re.compile(value, re.I)
+    except re.error as exc:
+        raise PolicyError(f"{key} is not a valid regular expression: {exc}") from None
+
+
 def _parse_matrix(raw: Any) -> dict:
     """settings.matrix: strict, like every other setting. Unknown keys, a wrong shape or a grid that could let the
     most serious evidence through are rejected as a whole."""
@@ -278,13 +282,7 @@ def _parse_matrix(raw: Any) -> dict:
             raise PolicyError(f"settings.matrix.grid.{row}: a hard violation (last column) must stay BLOCK")
     out["grid"] = grid
     for key in ("high_impact_tools", "admin_policy_pattern"):
-        v = out[key]
-        if not isinstance(v, str) or not v.strip():
-            raise PolicyError(f"settings.matrix.{key} must be a non-empty regular expression")
-        try:
-            re.compile(v)
-        except re.error as exc:
-            raise PolicyError(f"settings.matrix.{key} is not a valid regular expression: {exc}") from None
+        _check_regex(out[key], f"settings.matrix.{key}")
     for key, lo, hi in (("score_nudge_at", 1, 100), ("block_when_families", 0, 8)):
         v = out[key]
         if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
@@ -308,7 +306,7 @@ def _parse_matrix(raw: Any) -> dict:
 def _parse_settings(raw: Any) -> Settings:
     if not isinstance(raw, Mapping):
         raise PolicyError("settings must be a mapping")
-    _no_unknown(raw, _SETTING_KEYS, "settings")
+    _no_unknown(raw, (*_SETTING_KEYS, "privileged_role_pattern"), "settings")
     base = BUILTIN_SETTINGS
 
     aliases = _str_map(raw.get("domain_aliases", base.domain_aliases), "settings.domain_aliases")
@@ -325,14 +323,26 @@ def _parse_settings(raw: Any) -> Settings:
               for dom, tools in writes_raw.items()}
 
     integrity = _str_map(raw.get("integrity_resources", base.integrity_resources), "settings.integrity_resources")
+    indicator_key = "settings.reviewable_indicators"
+    indicators_raw = raw.get("reviewable_indicators", [])
+    indicators = () if indicators_raw == [] else _str_list(indicators_raw, indicator_key)
+    try:
+        reviewable = frozenset(str(ipaddress.ip_address(value)) for value in indicators)
+    except ValueError as exc:
+        raise PolicyError(f"{indicator_key}: expected individual IP addresses") from exc
 
-    pattern = raw.get("privileged_role_pattern", base.privileged_role_pattern)
-    if not isinstance(pattern, str) or not pattern.strip():
-        raise PolicyError("settings.privileged_role_pattern must be a non-empty regular expression")
+    matrix_raw = raw.get("matrix")
+    matrix = _parse_matrix(matrix_raw)
+    if "privileged_role_pattern" in raw:
+        pattern = raw["privileged_role_pattern"]
+        _check_regex(pattern, "settings.privileged_role_pattern")
+        if matrix_raw and "admin_policy_pattern" in matrix_raw and pattern != matrix["admin_policy_pattern"]:
+            raise PolicyError("Conflicting IAM patterns. Keep only settings.matrix.admin_policy_pattern.")
+        matrix["admin_policy_pattern"] = pattern
 
-    return make_settings(domain_aliases=aliases, cross_domain_read_max=read_max,
-                         cross_domain_write_tools=writes, integrity_resources=integrity,
-                         privileged_role_pattern=pattern, matrix=_parse_matrix(raw.get("matrix")))
+    return Settings(domain_aliases=aliases, cross_domain_read_max=read_max,
+                    cross_domain_write_tools=writes, integrity_resources=integrity,
+                    reviewable_indicators=reviewable, matrix=matrix)
 
 
 def _parse_rule(raw: Any, n: int, seen: set[str]) -> Rule:
@@ -403,8 +413,11 @@ def parse_policy(text: str, source: str = "<string>") -> KitPolicy:
     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
         raise PolicyError("version must be a positive integer")
 
-    settings = _parse_settings(data.get("settings") or {})
-    rules_raw = data.get("rules") or []
+    settings_raw = data.get("settings")
+    settings = _parse_settings({} if settings_raw is None else settings_raw)
+    rules_raw = data.get("rules")
+    if rules_raw is None:
+        rules_raw = []
     if not isinstance(rules_raw, list):
         raise PolicyError("rules must be a list")
     seen: set[str] = set()
@@ -483,21 +496,23 @@ class PolicyStore:
         except PolicyError as exc:
             self._reject(str(exc), key=sha)
             return
-        old, self._policy, self._rejected = self._policy, new, None
+        old = self._policy
         if old is None:
-            self._emit("policy_load", "ALLOW",
+            self._emit(new, "policy_load", "ALLOW",
                        f"policy v{new.version} loaded from {self.path} with {len(new.rules)} operator rule(s)")
         else:
             changes = describe_changes(old, new)
             summary = "; ".join(changes) if changes else "no rule or setting changes"
-            ok = self._emit("policy_reload", "MONITOR",
+            ok = self._emit(new, "policy_reload", "MONITOR",
                             f"policy v{new.version} applied without restart (was v{old.version}): {summary}",
                             changes=changes)
             if not ok:
                 # The audit write failed, so this edit cannot be put on the chain.
                 # Refuse it: the last audited policy keeps enforcing, and the failed
                 # content is remembered so the refusal is logged once, not per call.
-                self._policy, self._rejected = old, sha
+                self._rejected = sha
+                return
+        self._policy, self._rejected = new, None
 
     def _reject(self, problem: str, key: str) -> None:
         if self._policy is not None and key == self._rejected:
@@ -507,19 +522,18 @@ class PolicyStore:
             # Nothing loaded yet. The built-in baseline is the full engine with no
             # operator rules: what this broker enforced before policy files existed.
             self._policy = BUILTIN
-            self._emit("policy_load", "BLOCK",
+            self._emit(self._policy, "policy_load", "BLOCK",
                        f"policy {self.path} rejected: {problem}; enforcing the built-in baseline")
         else:
-            self._emit("policy_reload", "BLOCK",
+            self._emit(self._policy, "policy_reload", "BLOCK",
                        f"policy edit rejected: {problem}; still enforcing v{self._policy.version}")
 
-    def _emit(self, event: str, decision: str, reason: str, **details: Any) -> bool:
+    def _emit(self, policy: KitPolicy, event: str, decision: str, reason: str, **details: Any) -> bool:
         """Write a policy event. Returns False when the audit hook failed: callers
         applying an edit must then refuse it, because an edit that cannot be put
         on the chain must not take effect silently."""
-        assert self._policy is not None
         payload = {"event": event, "decision": decision, "reason": reason,
-                   "policy_version": self._policy.version, "policy_sha256": self._policy.sha256,
+                   "policy_version": policy.version, "policy_sha256": policy.sha256,
                    "policy_path": str(self.path), **details}
         print(f"[vigil policy] {decision}: {reason}", file=sys.stderr, flush=True)
         if self._on_event is not None:

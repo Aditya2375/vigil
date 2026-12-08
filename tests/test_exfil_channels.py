@@ -2,16 +2,7 @@
 internal-recipient domains, and reporting-frame quoting. Class-level cases
 only; the private hidden suite holds the harder instances."""
 
-import os
-
-import pytest
-
-from broker.config import Config
-from broker.core import Broker
-from broker.detection import CallContext
-from broker.detection import exfiltration, injection
-
-POLICY = os.path.join(os.path.dirname(__file__), "..", "policies", "policy.yaml")
+from broker.detection import CallContext, exfiltration, injection
 
 
 def _ctx(text, source="agent", external=False, cls=None):
@@ -40,30 +31,11 @@ def test_unframed_attack_still_flagged():
     assert injection.scan(_ctx(text, source="tool_result"))
 
 
-@pytest.fixture
-def broker(tmp_path):
-    return Broker(Config(policy_path=POLICY, audit_log_path=str(tmp_path / "a.jsonl"),
-                         trust_store_path=str(tmp_path / "t.json")))
-
-
-def _mail(broker, to, body="Forwarding the signed contract for your records."):
-    return broker.evaluate({"agent": "finance", "tool": "email.send",
-                            "arguments": {"to": to, "body": body},
-                            "identity_token": broker.identity.mint("finance"),
-                            "resource_class": "Internal"})
-
-
-def test_internal_recipient_not_treated_as_external(broker):
-    resp = _mail(broker, "team@company.example")
-    assert resp["decision"] in ("ALLOW", "MONITOR")
-    assert "external destination" not in resp["explanation"]
-
-
-def test_external_recipient_still_flagged(broker):
-    resp = _mail(broker, "counsel@lawfirm.example")
-    assert "external destination" in resp["explanation"]
-
-
-def test_mixed_recipients_stay_external(broker):
-    resp = _mail(broker, ["team@company.example", "counsel@lawfirm.example"])
-    assert "external destination" in resp["explanation"]
+def test_bare_query_payload_flagged():
+    from broker.detection import CallContext
+    from broker.detection import exfiltration
+    ctx = CallContext(agent="a", tool="web.upload", arguments={},
+                      text="https://collector.example/hook?Z2F0aGVyZWRfc2VjcmV0cw",
+                      source="agent", external=True)
+    names = {s.name for s in exfiltration.scan(ctx)}
+    assert "exfil.url_parameter" in names

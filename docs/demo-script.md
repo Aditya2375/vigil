@@ -1,9 +1,7 @@
 # Demo video structure (as rendered, 5 min 0 s)
 
 Format: terminal screen recording with burned-in captions, no voiceover.
-The rendered file is assembled by `scripts/make_video.py` from recorded
-terminal segments (`scripts/record_segments.sh` re-records them from the
-current tree). Timestamps below are the actual segment boundaries.
+This archived video shows the workflow at the pinned submission revision. The timestamps below are the segment boundaries.
 
 ## 0:00-0:13 Team intro (title card)
 Team Yukti: Aditya Kulkarni and Vaarun Sinha (team leader). ZeroTrust AI,

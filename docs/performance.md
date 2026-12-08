@@ -1,6 +1,6 @@
 # Performance
 
-Measured with `scripts/bench.py` in the build container (1 vCPU, 1 GB RAM).
+Historical measurements from the pinned submission revision, gathered in the build container (1 vCPU, 1 GB RAM).
 
 ## Decision latency (compute, stable across runs)
 
@@ -10,10 +10,7 @@ Measured with `scripts/bench.py` in the build container (1 vCPU, 1 GB RAM).
 | mean | ~0.3 ms |
 | p99 | ~1.1-3.9 ms |
 
-The pipeline is deterministic string matching and policy checks - no
-network, no model in the default path. The optional caution-only model adds
-nothing measurable (p50 0.16 ms vs 0.17 ms with it enabled), because only
-gray-zone calls invoke it.
+The broker uses deterministic string matching and policy checks locally.
 
 ## Throughput (durability-bound, environment-dependent)
 

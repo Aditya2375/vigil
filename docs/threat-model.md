@@ -66,7 +66,7 @@ where indirect injection arrives).
 
 Per agent: allow-listed tools, denied tools, maximum resource class, maximum
 class allowed to external destinations, per-minute rate budget. Defaults are
-fail-closed. The full file is `policies/policy.yaml`, human-readable and
+fail-closed. At the pinned submission revision this policy was in `policies/policy.yaml`. The current broker's policy is `mybroker/policy.yaml`, human-readable and
 hot-reloadable.
 
 ## Known limits (honest list for the evaluation report)

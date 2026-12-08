@@ -1,6 +1,5 @@
 """The evidence matrix (broker/matrix.py): cells, detectors, hard-evidence escalation, per-run limits."""
 import base64
-from pathlib import Path
 
 import pytest
 
@@ -47,6 +46,29 @@ def test_read_only_iam_policy_is_not_admin():
 def test_hard_duty_rule_blocks():
     r = run("read_document", "read", {"doc_id": "D"}, hard=[("read.cross-domain", "no duty")])
     assert r.verdict == "BLOCK" and any(x.name == "duty.read.cross-domain" for x in r.signals)
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("send_email", {"to": "review@partner.example", "body": "Observed 198.51.100.18"}),
+    ("web_fetch", {"url": "https://lookup.example/ip/198.51.100.18"}),
+])
+def test_listed_indicator_requires_review_without_releasing_other_data(tool, args):
+    ip = "198.51.100.18"
+    facts = m.Facts(tool=tool, action="egress", args=args, session={}, sensitive={ip})
+    assert m.evaluate(facts).verdict == "BLOCK"
+
+    facts.reviewable_indicators = frozenset({ip})
+    permissive = m.Config.build({"grid": {**m.DEFAULTS["grid"], "egress": [m.ALLOW] * 3 + [m.BLOCK]},
+                                 "signal_levels": {"leak.indicator-review": 0}})
+    review = m.evaluate(facts, permissive)
+    assert review.verdict == "STEP_UP" and "leak.indicator-review" in review.policy_ids
+
+    facts.detector_risk = 85
+    assert m.evaluate(facts).verdict == "STEP_UP"
+
+    facts.args = {**args, "context": "confidential project notes"}
+    facts.sensitive.add("confidential project notes")
+    assert m.evaluate(facts).verdict == "BLOCK"
 
 
 # ---- argument origin ----

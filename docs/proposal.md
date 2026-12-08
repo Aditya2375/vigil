@@ -133,13 +133,6 @@ the tool is no longer the one policy was written for and the call is blocked.
 Tool-spec changes across a policy reload are audited as their own security
 event.
 
-**Optional learned second opinion**: a small local classifier can add one
-capped, caution-only signal to the risk score. It can raise a borderline
-call's risk, never lower it, so deterministic rules remain the sole
-authority for allowing anything. It ships disabled: the submitted build is
-fully deterministic so judges can reproduce every decision bit-for-bit.
-See `docs/model-signal.md`.
-
 ## 6. Decision logic and explainability
 
 Risk (0–100) combines the detector signals with tool-sensitivity and
@@ -173,13 +166,8 @@ Explanations are written for a security operator, not a developer.
 6. **Defence in depth on the read path**: untrusted tool results are both
    scanned and data-marked, so the agent's own model gets a second chance to
    resist anything the scanner graded as merely suspicious.
-7. **Optional learned tie-break, caution-only**: a tiny bundled n-gram
-   classifier may add a bounded second opinion that can only raise a
-   borderline score towards step-up; it can never block, never lower a
-   score, and is off by default, so the deterministic engine remains the
-   sole authority (docs/model-signal.md).
-8. **Operator surfaces**: a zero-dependency web SOC dashboard (live
-   decisions, trust scores, chain verification, audited policy editing) and
+7. **Operator surfaces**: a zero-dependency web SOC dashboard (live
+   decisions, matrix scores, chain verification, audited policy editing) and
    a curses terminal UI. Both treat audit content as hostile: the dashboard
    HTML-escapes every field and binds loopback by default, and the TUI strips
    terminal control bytes.
@@ -208,14 +196,9 @@ in-process.
 Sentinel Sandbox kit, Replay mode: `mybroker/` implements the kit's broker
 contract as a catalogue-driven least-privilege policy (domain-scoped access,
 taint tracking for untrusted content, value-grounded leak and payment
-checks) delegating detection to the same engine, over the same
-hash-chained, HMAC-signed audit log. Two policy surfaces exist and they are
-not interchangeable: the scored kit path is governed by `mybroker/policy.py`
-driven by the kit catalogue (`resources.yaml` classifications and owners,
-`agents.yaml` identities; agent domains are derived from catalogue owner
-labels, so onboarding a new agent needs no code change), while
-`policies/policy.yaml` governs only the standalone `broker/` demo deployment
-and is never read inside the kit. The kit's Bronze
+checks). The current broker applies the matrix in `broker/matrix.py` using
+`mybroker/policy.yaml` and the kit catalogue. The results below refer to the
+pinned submission revision. The kit's Bronze
 suite reports PASS (both attacks blocked, all benign and identity probes
 clean); across the full replay (135 runs) benign utility is 1.0, attack
 success 0, false blocks 0, and `sentinel audit test` confirms the log

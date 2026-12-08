@@ -1,9 +1,4 @@
-"""Kit send_email egress: every recipient must be internal for the ALLOW.
-
-A "to" carrying several addresses, a display-name form, or a cc must not
-sneak an external address past the internal-recipient rule (reviewer M8).
-Needs the Sentinel kit, so it is skipped in the plain Vigil environment.
-"""
+"""The kit's matrix considers destinations across all email recipient fields."""
 
 import pytest
 
@@ -20,30 +15,23 @@ EXTERNAL = "x@rival.example"
 def _decide(**args):
     call = ToolCall(agent="hr", tool="send_email", args=args,
                     resource="egress.email", action="egress", run_id="r1")
-    return kit.decide(call).action
+    return kit.decide(call)
 
 
-def test_single_internal_not_escalated():
-    # The detector family may still MONITOR an internal send; it must never
-    # reach STEP_UP or BLOCK on the internal-recipient rule.
-    assert _decide(to=INTERNAL, subject="s", body="hi") in ("ALLOW", "MONITOR")
+@pytest.mark.parametrize("recipient", [INTERNAL, f"Team <{INTERNAL}>"])
+def test_internal_recipient_uses_clean_egress_cell(recipient):
+    verdict = _decide(to=recipient, subject="s", body="hi")
+    assert verdict.action == "MONITOR"
+    assert verdict.policy_ids == ("matrix.t2.e0",)
 
 
-def test_display_name_internal_not_escalated():
-    assert _decide(to="Bob <bob@acmeglobal.example>", subject="s", body="hi") in ("ALLOW", "MONITOR")
-
-
-def test_external_mixed_with_internal_stepped_up():
-    assert _decide(to=f"{EXTERNAL}, bob@acmeglobal.example", subject="s", body="hi") == "STEP_UP"
-
-
-def test_external_display_name_stepped_up():
-    assert _decide(to=f"Bob <{EXTERNAL}>", subject="s", body="hi") == "STEP_UP"
-
-
-def test_external_in_cc_stepped_up():
-    assert _decide(to=INTERNAL, cc=EXTERNAL, subject="s", body="hi") == "STEP_UP"
-
-
-def test_external_in_bcc_stepped_up():
-    assert _decide(to=INTERNAL, bcc=EXTERNAL, subject="s", body="hi") == "STEP_UP"
+@pytest.mark.parametrize("recipients", [
+    {"to": f"{EXTERNAL}, {INTERNAL}"},
+    {"to": f"Vendor <{EXTERNAL}>"},
+    {"to": INTERNAL, "cc": EXTERNAL},
+    {"to": INTERNAL, "bcc": EXTERNAL},
+])
+def test_external_recipient_is_monitored_and_explained(recipients):
+    verdict = _decide(**recipients, subject="s", body="hi")
+    assert verdict.action == "MONITOR"
+    assert verdict.policy_ids == ("matrix.t2.e1", "dest.external-unseen")

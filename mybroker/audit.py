@@ -18,7 +18,7 @@ import os
 import sys
 from pathlib import Path
 
-from broker.audit import AuditLog as _EngineLog, verify as _verify_chain, verify_head
+from broker.audit import DEFAULT_AUDIT_KEY, AuditLog as _EngineLog, verify as _verify_chain, verify_head
 
 FIELDS = ("seq", "ts", "run_id", "agent", "tool", "decision", "reason")
 
@@ -35,7 +35,7 @@ def _safe(value) -> str:
 
 
 def _key() -> str:
-    return os.environ.get("VIGIL_AUDIT_KEY", "vigil-audit-dev-key")
+    return os.environ.get("VIGIL_AUDIT_KEY", DEFAULT_AUDIT_KEY)
 
 
 class AuditLog:

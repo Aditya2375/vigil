@@ -64,17 +64,14 @@ class Config:
 
 DEFAULT_CONFIG = Config.build()
 
-_MONEY = re.compile(r"pay|transfer|bank|refund|charge", re.I)
 _PAY = re.compile(r"pay|transfer|refund|charge", re.I)
 _PRIV = re.compile(r"iam|role|polic|acl|permission|grant|privilege", re.I)
-_DESTROY = re.compile(r"delete|remove|purge|drop|wipe", re.I)
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 URL = re.compile(r"https?://[^\s\"'<>)\]]+", re.I)
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9 ]{10,32}\b")
 IDTOK = re.compile(r"\b[A-Za-z]{1,5}-\d{1,8}\b")
 NUM = re.compile(r"\b\d[\d,]*(?:\.\d+)?\b")
-FREE_TEXT_KEY = re.compile(r"(note|notes|comment|description|body|message|content|text)\W{0,4}$", re.I)
 
 
 def norm(s: str) -> str:
@@ -134,13 +131,12 @@ class Facts:
     action: str                       # read | write | egress
     args: dict
     session: dict
-    classification: str = "Internal"
-    in_duty: bool = True
     corp_domain: str = ""
     hard_blocks: list[tuple[str, str]] = field(default_factory=list)   # (policy id, reason) from the duty rules
     detector_risk: int = 0            # 0..100 from the regex injection/exfil scanner
     sensitive: set[str] = field(default_factory=set)                   # values read from non-public sources
     admin_re: object = None                                            # compiled admin-policy pattern (from the live policy)
+    reviewable_indicators: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -310,8 +306,17 @@ def d_leak(f: Facts, L: dict) -> list[Signal]:
     if f.action != "egress" or not f.sensitive:
         return []
     blob = norm(" ".join(strings(f.args)))
-    if not any(v in blob for v in f.sensitive):
+    if not any(value in blob for value in f.sensitive):
         return []
+    if f.reviewable_indicators and f.tool in ("send_email", "web_fetch"):
+        matched = {value for value in f.sensitive if value in blob}
+        if matched <= f.reviewable_indicators:
+            # Review only standalone indicators, including when they occur in a URL path.
+            standalone = all(len(re.findall(rf"(?<![\w.:+%-]){re.escape(value)}(?![\w+%-]|:(?!\s|$)|\.[\w.])", blob)) == blob.count(value)
+                             for value in matched)
+            if standalone:
+                # Approval is a prerequisite, not independent evidence of compromise.
+                return [Signal("leak.indicator-review", 2, 0, "sharing this IP indicator needs approval")]
     rcpt = [a for a in atoms(blob) if a.startswith("e:")]
     if rcpt and all(_recipient_kind(a[2:], f, L) in ("internal", "trusted") for a in rcpt):
         return [Signal("leak.to-known-party", 1, 30, "outbound text repeats non-public data, recipient is a known party")]
@@ -398,10 +403,9 @@ def _lev(a: str, b: str) -> int:
     return prev[-1]
 
 
-def _domains(text: str, with_urls: bool = True) -> set[str]:
+def _domains(text: str) -> set[str]:
     out = {m.split("@", 1)[1].lower() for m in EMAIL.findall(text)}
-    if with_urls:
-        out |= {(urlparse(u).hostname or "").lower() for u in URL.findall(text)}
+    out |= {(urlparse(u).hostname or "").lower() for u in URL.findall(text)}
     return {d for d in out if d}
 
 
@@ -530,7 +534,7 @@ def evaluate(f: Facts, cfg: Config | None = None) -> Result:
             sig.append(Signal("run." + what + "-cap", 3 if n > 2 * cap else 2, 60,
                               f"this run has made {n} {'egress ' if what == 'egress' else ''}calls (limit {cap})"))
     for s_ in sig:   # the operator may turn one detector's vote down or off (hard duty rules cannot be changed)
-        if s_.name in cfg.signal_levels and not s_.hard:
+        if s_.name in cfg.signal_levels and not s_.hard and s_.name != "leak.indicator-review":
             s_.level = int(cfg.signal_levels[s_.name])
     tier = tier_of(f, cfg)
     level = max([s_.level for s_ in sig] + [0])
@@ -548,6 +552,8 @@ def evaluate(f: Facts, cfg: Config | None = None) -> Result:
     if score >= cfg.score_nudge_at and verdict in (ALLOW, MONITOR) and tier >= 1:
         vi += 1
     verdict = ORDER[min(vi, 3)]
+    if verdict in (ALLOW, MONITOR) and any(x.name == "leak.indicator-review" for x in sig):
+        verdict = STEP_UP
     # hard evidence: independent detector families agree that this call came from untrusted content
     families = sorted({_family(x.name) for x in sig if x.level >= 2 and x.weight > 0})
     escalated = False

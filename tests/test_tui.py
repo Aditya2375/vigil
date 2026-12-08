@@ -7,9 +7,9 @@ from dashboard import tui
 
 
 def _rec(seq, decision="ALLOW", **kw):
-    return {"seq": seq, "ts": "2026-12-06T10:11:12.345Z", "event": "decision",
+    return {"seq": seq, "ts": "2026-12-06T10:11:12.345Z", "event": "call",
             "agent": "agent-a", "tool": "read_file", "decision": decision,
-            "risk": 10, "signals": [], **kw}
+            "risk_score": 10, "signals": [], **kw}
 
 
 def _write(path, records, mode="w", trailing_newline=True):
@@ -86,7 +86,7 @@ def test_tail_counts_garbage_and_handles_missing_file(tmp_path):
 
 def test_filter_flagged_decision_and_query():
     recs = [_rec(0, "ALLOW"), _rec(1, "BLOCK", agent="evil-bot"),
-            _rec(2, "ALLOW_WITH_MONITORING", signals=["exfil_url"]),
+            _rec(2, "MONITOR", signals=[{"name": "exfil_url"}]),
             {"seq": 3, "event": "policy_reload", "version": 2}]
     assert [r["seq"] for r in tui.filter_records(recs, flagged_only=True)] == [1, 2]
     assert [r["seq"] for r in tui.filter_records(recs, decision="BLOCK")] == [1]
@@ -105,13 +105,13 @@ def test_decision_counts_only_count_decision_events():
     recs = [_rec(0, "BLOCK"), _rec(1, "BLOCK"), _rec(2, "ALLOW"),
             {"event": "result_scan", "decision": "BLOCK"}]
     c = tui.decision_counts(recs)
-    assert c["BLOCK"] == 2 and c["ALLOW"] == 1 and c["STEP_UP_VALIDATION"] == 0
+    assert c["BLOCK"] == 2 and c["ALLOW"] == 1 and c["STEP_UP"] == 0
 
 
 # -- rendering ---------------------------------------------------------------
 
 def test_row_text_fits_width_and_aligns_with_header():
-    r = _rec(42, "ALLOW_WITH_MONITORING", tool="x" * 60, signals=["a", "b"])
+    r = _rec(42, "MONITOR", tool="x" * 60, signals=[{"name": "a"}, {"name": "b"}])
     for width in (50, 80, 120, 200):
         row, head = tui.row_text(r, width), tui.header_text(width)
         assert len(row) <= width and len(head) <= width
@@ -134,7 +134,7 @@ def test_layout_fills_width_exactly_and_drops_columns_when_narrow():
 
 
 def test_unicode_rows_have_the_same_width_as_ascii_rows():
-    r = _rec(7, "BLOCK", risk=83, signals=["exfil_url"])
+    r = _rec(7, "BLOCK", risk_score=83, signals=[{"name": "exfil_url"}])
     for width in (80, 120, 180):
         assert len(tui.row_text(r, width, tui.UNICODE)) == len(tui.row_text(r, width, tui.ASCII))
 
@@ -154,7 +154,7 @@ def test_risk_bar_and_sparkline():
 
 def test_rendered_text_has_no_control_bytes():
     evil = "\x1b]52;c;cGF5bG9hZA==\x07\x9b2J\nX"
-    r = _rec(0, agent=evil, tool=evil, signals=[evil], reason=evil)
+    r = _rec(0, agent=evil, tool=evil, signals=[{"name": evil}], reason=evil)
     texts = [tui.row_text(r, 300), tui.row_text(r, 300, tui.UNICODE)] + tui.detail_lines(r, 80)
     for t in texts:
         assert not any(ord(ch) < 0x20 or ch in "\x7f\x9b" for ch in t), repr(t)
@@ -197,28 +197,20 @@ def test_view_paging_and_home_keep_selection_visible():
 
 # -- kit log vocabulary and honest verify (reviewer findings) -------------------
 
-def _kit_rec(seq, decision, **kw):
-    return {"seq": seq, "ts": "2026-12-07T03:04:05.678Z", "event": "call",
-            "agent": "hr", "tool": "send_email", "decision": decision,
-            "risk": 20, "signals": [], **kw}
-
-
-def test_kit_vocabulary_normalised(tmp_path):
+def test_native_matrix_decisions_survive_tailing(tmp_path):
     log = tmp_path / "kit.jsonl"
-    _write(log, [_kit_rec(0, "ALLOW"), _kit_rec(1, "MONITOR"),
-                 _kit_rec(2, "STEP_UP"), _kit_rec(3, "BLOCK")])
+    _write(log, [_rec(0, "ALLOW"), _rec(1, "MONITOR"),
+                 _rec(2, "STEP_UP"), _rec(3, "BLOCK")])
     recs = tui.read_records(str(log))
     counts = tui.decision_counts(recs)
-    assert counts == {"ALLOW": 1, "ALLOW_WITH_MONITORING": 1, "STEP_UP_VALIDATION": 1, "BLOCK": 1}
+    assert counts == {"ALLOW": 1, "MONITOR": 1, "STEP_UP": 1, "BLOCK": 1}
     assert len(tui.filter_records(recs, flagged_only=True)) == 3
-    assert recs[1]["decision"] == "ALLOW_WITH_MONITORING"
-    assert recs[1]["_kit_decision"] == "MONITOR"  # raw kit value kept (integrity fields show last)
+    assert recs[1]["decision"] == "MONITOR"
 
 
 def test_verify_message_honest_without_key(tmp_path, monkeypatch):
     from broker.audit import AuditLog
     monkeypatch.delenv("VIGIL_AUDIT_KEY", raising=False)
-    monkeypatch.delenv("VIGIL_HMAC_KEY", raising=False)
     log = tmp_path / "a.jsonl"
     AuditLog(str(log), "k").record("decision", {"agent": "a", "tool": "t", "decision": "ALLOW"})
     ok, _label, kind, text = tui.verify_log_status(str(log))

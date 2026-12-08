@@ -30,29 +30,9 @@ class CallContext:
     history: tuple = ()           # recent (tool, resource_class, external) tuples
 
 
-MAX_SCAN_CHARS = 100_000
-
-
-def flatten(value, depth: int = 0, _budget: list | None = None) -> str:
-    """Flatten nested arguments into one scannable string.
-
-    Bounded by depth and total size so a giant or pathological payload can
-    never stall the pipeline inside the per-call budget.
-    """
-    if _budget is None:
-        return _flat(value, 0, [MAX_SCAN_CHARS])[:MAX_SCAN_CHARS]
-    return _flat(value, depth, _budget)
-
-
-def _flat(value, depth: int, _budget: list) -> str:
-    if depth > 8 or _budget[0] <= 0:
-        return ""
-    if isinstance(value, str):
-        out = value[: _budget[0]]
-        _budget[0] -= len(out)
-        return out
-    if isinstance(value, dict):
-        return " ".join(f"{k} {flatten(v, depth + 1, _budget)}" for k, v in value.items())
-    if isinstance(value, (list, tuple)):
-        return " ".join(flatten(v, depth + 1, _budget) for v in value)
-    return str(value)
+def combine_risk(signals: list[Signal]) -> int:
+    """Soft-union: several medium signals compound instead of capping at max."""
+    risk = 0.0
+    for s in sorted(signals, key=lambda x: -x.weight):
+        risk += (100 - risk) * (s.weight / 100.0) * 0.9
+    return min(100, round(risk))

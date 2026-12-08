@@ -7,18 +7,21 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from broker.audit import AuditLog
 from dashboard import server
+from mybroker.audit import AuditLog
+from mybroker.policy_store import PolicyStore
 
 
 @pytest.fixture
-def dash(tmp_path):
+def dash(tmp_path, monkeypatch):
     log = tmp_path / "audit.jsonl"
-    audit = AuditLog(log, "k")
+    monkeypatch.setenv("VIGIL_AUDIT_KEY", "dashboard-test-key")
+    audit = AuditLog(str(log))
     for i in range(5):
-        audit.record("decision", {"agent": "a", "tool": "t", "decision": "ALLOW", "risk": i})
+        audit.write(run_id="test", agent="a", tool="t", decision="MONITOR", reason="matrix verdict",
+                    risk_score=i, policy_ids=["matrix.t2.e1"], signals=[{"name": "dest.external-unseen"}])
     policy = tmp_path / "policy.yaml"
-    policy.write_text((server.Path(__file__).parents[1] / "policies" / "policy.yaml").read_text())
+    policy.write_text(server.MATRIX_POLICY.read_text())
 
     class H(server.Handler):
         pass
@@ -48,6 +51,7 @@ def test_records_without_after_keeps_list_shape(dash):
     port, *_ = dash
     recs = _get_json(port, "/api/records")
     assert isinstance(recs, list) and len(recs) == 5
+    assert recs[0]["decision"] == "MONITOR" and recs[0]["policy_ids"] == ["matrix.t2.e1"]
 
 
 def test_incremental_fetch_returns_only_new_records(dash):
@@ -55,9 +59,9 @@ def test_incremental_fetch_returns_only_new_records(dash):
     first = _get_json(port, "/api/records?after=0")
     assert first["offset"] == 0 and len(first["records"]) == 5
     head = first["records"][-1]["chain_hash"]
-    audit.record("decision", {"agent": "a", "tool": "t", "decision": "BLOCK", "risk": 99})
+    audit.write(run_id="test", agent="a", tool="t", decision="BLOCK", reason="matrix verdict", risk_score=99)
     nxt = _get_json(port, f"/api/records?after=5&head={head}")
-    assert nxt["offset"] == 5 and [r["risk"] for r in nxt["records"]] == [99]
+    assert nxt["offset"] == 5 and [r["risk_score"] for r in nxt["records"]] == [99]
     assert nxt["total"] == 6
 
 
@@ -111,3 +115,23 @@ def test_policy_write_requires_json_and_same_origin(dash):
     status, _h, data = _req(port, "POST", "/api/policy", body,
                             {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"})
     assert status == 200 and json.loads(data)["ok"] is True
+
+
+def test_dashboard_policy_save_uses_live_matrix_schema(dash):
+    port, _, _, policy = dash
+    events = []
+    store = PolicyStore(policy, on_event=events.append)
+    assert store.current().settings.matrix["grid"]["egress"][0] == "MONITOR"
+    original = _get_json(port, "/api/policy")["text"]
+    headers = {"Content-Type": "application/json"}
+    invalid = original.replace("egress:      [MONITOR, MONITOR, STEP_UP, BLOCK]",
+                               "egress:      [MONITOR, MONITOR, STEP_UP, ALLOW]")
+    assert _req(port, "POST", "/api/policy", json.dumps({"text": invalid}), headers)[0] == 400
+    assert policy.read_text() == original
+
+    valid = original.replace("egress:      [MONITOR, MONITOR, STEP_UP, BLOCK]",
+                             "egress:      [ALLOW, MONITOR, STEP_UP, BLOCK]")
+    assert _req(port, "POST", "/api/policy", json.dumps({"text": valid}), headers)[0] == 200
+    assert store.current().settings.matrix["grid"]["egress"][0] == "ALLOW"
+    assert events[-1]["changes"] == ["setting matrix changed"]
+    assert _get_json(port, "/api/verify")["ok"] is True

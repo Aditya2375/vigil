@@ -96,6 +96,47 @@ def test_settings_edit_changes_the_engine(live):
     assert "has no duty over Internal resource hr.directory" in tightened.reason
 
 
+def test_matrix_grid_edit_applies_to_next_call_and_is_audited(live):
+    policy, log = live
+    call = ToolCall(agent="hr", tool="send_email", args={"to": "team@acmeglobal.example"},
+                    resource="egress.email", action="egress")
+    before = kit.decide(call)
+    assert before.action == "MONITOR"
+    assert before.policy_ids == ("matrix.t2.e0",)
+
+    _edit(policy, "egress:      [MONITOR, MONITOR, STEP_UP, BLOCK]",
+          "egress:      [ALLOW,   MONITOR, STEP_UP, BLOCK]")
+    after = kit.decide(call)
+    assert after.action == "ALLOW"
+    assert after.policy_ids == before.policy_ids
+    assert _records(log)[-1]["changes"] == ["setting matrix changed"]
+    assert verify(str(log)) == []
+
+
+def test_tool_definition_change_still_blocks(live, monkeypatch):
+    monkeypatch.setattr(kit, "_TOOL_DEFS", {})
+    monkeypatch.setattr(kit, "_tool_def_hash", lambda tool: "original")
+    assert _read_doc_120("finance").policy_ids == ("matrix.t0.e0",)
+
+    monkeypatch.setattr(kit, "_tool_def_hash", lambda tool: "changed")
+    verdict = _read_doc_120("finance")
+    assert verdict.action == "BLOCK"
+    assert verdict.policy_ids == ("tool.definition-changed",)
+
+
+def test_matrix_iam_pattern_changes_next_verdict(live):
+    policy, log = live
+    args = ("cloudops", "attach_role_policy", "cloud.iam", "write")
+    assert _decide(*args, policy_name="SupportPolicy").action == "STEP_UP"
+
+    line = next(line for line in policy.read_text().splitlines() if "admin_policy_pattern:" in line)
+    _edit(policy, line, "    admin_policy_pattern: '^SupportPolicy$'")
+    verdict = _decide(*args, policy_name="SupportPolicy")
+    assert verdict.action == "BLOCK" and "priv.admin-policy" in verdict.policy_ids
+    assert _records(log)[-1]["changes"] == ["setting matrix changed"]
+    assert verify(str(log)) == []
+
+
 def test_broken_edit_keeps_enforcing_last_good_policy(live):
     policy, log = live
     _edit(policy, "rules: []\n", DOC_120_RULE)
@@ -127,7 +168,7 @@ def test_audit_records_carry_the_explanation(live):
     assert rec["decision"] == "BLOCK"
     assert rec["reason"] == decision.reason  # the runner's short reason is unchanged
     assert rec["classification"] == "Public"
-    assert rec["policy_ids"] == ["rule.doc-120-hr-only", "read.within-duty"]
+    assert rec["policy_ids"] == ["rule.doc-120-hr-only", "matrix.t0.e0"]
     assert rec["explanation"].startswith("Blocked; the tool was never called. finance called read_document")
     assert "change that rule in policy.yaml" in rec["remediation"]
     assert call.session["explain"] == {}  # handed over to the record, nothing left behind
@@ -149,7 +190,7 @@ def test_unverified_and_inspected_calls_are_explained(live):
     flag = "untrusted content: source holds external content"
     kit.record(call, {"decision": "MONITOR", "reason": flag, "executed": True, "flag": flag})
     rec = _records(log)[-1]
-    assert rec["policy_ids"] == ["inspect.untrusted-output", "read.within-duty"]
+    assert rec["policy_ids"] == ["inspect.untrusted-output", "matrix.t0.e0"]
     assert rec["explanation"].startswith("Allowed, run, and flagged for the SOC.")
 
 

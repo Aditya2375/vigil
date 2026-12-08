@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Vigil SOC dashboard server (bonus feature).
 
-Zero-dependency: stdlib HTTP server serving one page that tails the broker's
-audit log. Works with no internet access, matching the sandbox constraints.
+The stdlib HTTP server serves one page that tails the matrix broker's audit log
+and validates policy edits with the same parser as the broker.
 
 Endpoints:
     GET  /api/records   every audit record, flat format (a JSON list)
@@ -17,15 +17,8 @@ Endpoints:
     GET  /api/policy    current policy file text (needs --policy)
     POST /api/policy    replace the policy file (needs --policy --allow-edit)
 
-Policy edits go through the file, not a side channel: the running broker's
-engine notices the change and hot-reloads it, and the reload lands on the
-tamper-evident audit record like any other reload. This endpoint validates
-against the standalone broker's policy schema (broker.policy) and edits the
-standalone broker's policy file only; the Sentinel kit broker's own
-mybroker/policy.yaml hot-reloads through mybroker.policy_store instead.
-
     python dashboard/server.py [--log audit/vigil-audit.jsonl] [--port 8080]
-                               [--policy policies/policy.yaml] [--allow-edit]
+                               [--policy mybroker/policy.yaml] [--allow-edit]
 """
 
 from __future__ import annotations
@@ -43,9 +36,10 @@ from urllib.parse import parse_qs, urlsplit
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from broker import audit as audit_mod
-from broker.policy import parse_policy
+from mybroker.policy_store import parse_policy
 
 INDEX = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
+MATRIX_POLICY = Path(__file__).resolve().parent.parent / "mybroker" / "policy.yaml"
 
 
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -58,21 +52,6 @@ _CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inlin
 _cache_lock = threading.Lock()
 _cache: dict[str, tuple[tuple, list[dict]]] = {}
 
-# The Sentinel kit logs its own vocabulary: event "call" with MONITOR/STEP_UP
-# where the standalone broker writes event "decision" with
-# ALLOW_WITH_MONITORING/STEP_UP_VALIDATION. Normalise at parse time so the
-# dashboard counts, filters and colours work on kit logs too.
-_KIT_DECISION = {"MONITOR": "ALLOW_WITH_MONITORING", "STEP_UP": "STEP_UP_VALIDATION"}
-
-
-def _normalise(r: dict) -> dict:
-    if r.get("event") == "call":
-        d = r.get("decision")
-        if d in _KIT_DECISION:
-            r["decision"] = _KIT_DECISION[d]
-    return r
-
-
 def _parse(text: str) -> list[dict]:
     records = []
     for line in text.splitlines():
@@ -84,7 +63,7 @@ def _parse(text: str) -> list[dict]:
         except json.JSONDecodeError:
             continue
         if isinstance(rec, dict):
-            records.append(_normalise(rec))
+            records.append(rec)
     return records
 
 
@@ -178,19 +157,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(records_since(records, after, qs.get("head", [None])[0]))
         elif path == "/api/verify":
-            key = os.environ.get("VIGIL_AUDIT_KEY") or os.environ.get("VIGIL_HMAC_KEY") or None
-            result = audit_mod.verify(self.log_path, key)
-            out = {"ok": result.ok, "records": result.records, "errors": result.errors[:5],
-                   "hmac_checked": key is not None, "head_checked": None}
-            if key is not None:
-                if os.path.exists(self.log_path + ".head"):
-                    head = audit_mod.verify_head(self.log_path, key)
-                    out["head_checked"] = head.ok
-                    out["ok"] = out["ok"] and head.ok
-                    out["errors"] += head.errors[:5]
-                else:
-                    out["head_checked"] = False
-            self._json(out)
+            key = os.environ.get("VIGIL_AUDIT_KEY") or None
+            chain, head = audit_mod.verify_with_optional_head(self.log_path, key)
+            self._json({"ok": chain.ok and (head is None or head.ok), "records": chain.records,
+                        "errors": chain.errors[:5] + (head.errors[:5] if head else []),
+                        "hmac_checked": key is not None, "head_checked": bool(head and head.ok) if key else None})
         elif path == "/api/policy":
             if not self.policy_path:
                 self._json({"error": "no policy file configured"}, 404)
@@ -249,8 +220,8 @@ def main() -> int:
     ap.add_argument("--host", default="127.0.0.1",
                     help="bind address; loopback by default because there is no auth - "
                          "the audit log is sensitive and --allow-edit can rewrite policy")
-    ap.add_argument("--policy", default=os.environ.get("VIGIL_POLICY_PATH"),
-                    help="policy file to show (and edit with --allow-edit)")
+    ap.add_argument("--policy", default=os.environ.get("VIGIL_KIT_POLICY_PATH") or str(MATRIX_POLICY),
+                    help="matrix policy file to show (and edit with --allow-edit)")
     ap.add_argument("--allow-edit", action="store_true",
                     help="permit POST /api/policy; off by default")
     args = ap.parse_args()

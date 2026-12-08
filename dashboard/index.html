@@ -63,8 +63,8 @@
   .chip[aria-pressed="true"] { border-color:var(--text); background:var(--raise); font-weight:600; }
   .ico { display:inline-block; width:12px; height:12px; flex:none; vertical-align:-1px; }
   .ico svg { display:block; width:12px; height:12px; }
-  .s-ALLOW { color:var(--good); } .s-ALLOW_WITH_MONITORING { color:var(--warning); }
-  .s-STEP_UP_VALIDATION { color:var(--serious); } .s-BLOCK { color:var(--critical); }
+  .s-ALLOW { color:var(--good); } .s-MONITOR { color:var(--warning); }
+  .s-STEP_UP { color:var(--serious); } .s-BLOCK { color:var(--critical); }
   .scope { color:var(--dim); font-size:12.5px; margin-left:4px; }
 
   /* KPI tiles */
@@ -77,9 +77,8 @@
   /* panels */
   .grid { display:grid; grid-template-columns:repeat(12,1fr); gap:12px; }
   .panel { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:16px; min-width:0; }
-  .c4 { grid-column:span 4; } .c5 { grid-column:span 5; } .c6 { grid-column:span 6; }
-  .c7 { grid-column:span 7; } .c8 { grid-column:span 8; } .c12 { grid-column:span 12; }
-  @media (max-width:1000px) { .c4,.c5,.c6,.c7,.c8 { grid-column:span 12; } }
+  .c5 { grid-column:span 5; } .c7 { grid-column:span 7; } .c12 { grid-column:span 12; }
+  @media (max-width:1000px) { .c5,.c7 { grid-column:span 12; } }
   .panel h2 { font-size:14px; font-weight:650; margin:0; }
   .panel .sub { color:var(--dim); font-size:12.5px; margin:2px 0 12px; }
   .phead { display:flex; align-items:baseline; gap:10px; }
@@ -99,12 +98,7 @@
   .legend .n { margin-left:auto; font-variant-numeric:tabular-nums; color:var(--dim); }
 
   /* meter list (agent trust) */
-  .meters { display:grid; grid-template-columns:minmax(90px,max-content) 1fr 3.5ch; gap:9px 12px; align-items:center; }
-  .meters .name { font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:200px; }
-  .meters .track { height:8px; border-radius:999px; position:relative; overflow:hidden; }
-  .meters .fill { position:absolute; inset:0 auto 0 0; border-radius:999px; }
-  .meters .val { text-align:right; font-variant-numeric:tabular-nums; font-size:13px; }
-  .more { color:var(--dim); font-size:12px; margin-top:10px; }
+
 
   /* line charts */
   .chart svg { display:block; width:100%; overflow:visible; }
@@ -212,10 +206,9 @@
   <section class="kpis" aria-label="Key figures">
     <div class="tile"><div class="k">Decisions</div><div class="v" id="kCalls">0</div><div class="d" id="kCallsD">&nbsp;</div></div>
     <div class="tile"><div class="k"><span class="ico s-BLOCK" data-icon="BLOCK"></span>Blocked</div><div class="v" id="kBlock">0</div><div class="d" id="kBlockD">&nbsp;</div></div>
-    <div class="tile"><div class="k"><span class="ico s-STEP_UP_VALIDATION" data-icon="STEP_UP_VALIDATION"></span>Step-up</div><div class="v" id="kStep">0</div><div class="d" id="kStepD">&nbsp;</div></div>
-    <div class="tile"><div class="k"><span class="ico s-ALLOW_WITH_MONITORING" data-icon="ALLOW_WITH_MONITORING"></span>Monitored</div><div class="v" id="kMon">0</div><div class="d" id="kMonD">&nbsp;</div></div>
-    <div class="tile"><div class="k">Median risk</div><div class="v" id="kRisk">-</div><div class="d" id="kRiskD">&nbsp;</div></div>
-    <div class="tile"><div class="k">Latency p95</div><div class="v" id="kLat">-</div><div class="d" id="kLatD">&nbsp;</div></div>
+    <div class="tile"><div class="k"><span class="ico s-STEP_UP" data-icon="STEP_UP"></span>Step-up</div><div class="v" id="kStep">0</div><div class="d" id="kStepD">&nbsp;</div></div>
+    <div class="tile"><div class="k"><span class="ico s-MONITOR" data-icon="MONITOR"></span>Monitored</div><div class="v" id="kMon">0</div><div class="d" id="kMonD">&nbsp;</div></div>
+    <div class="tile"><div class="k">Median matrix score</div><div class="v" id="kRisk">-</div><div class="d" id="kRiskD">&nbsp;</div></div>
   </section>
 
   <div class="grid" id="charts">
@@ -223,27 +216,18 @@
       <h2>Decision mix</h2><p class="sub">Share of broker decisions in range</p>
       <div id="mix"></div>
     </section>
-    <section class="panel c7">
-      <h2>Agent trust</h2><p class="sub">Latest trust score per agent, 0-100, lowest first</p>
-      <div id="trust"></div>
-    </section>
-    <section class="panel c8 chart">
-      <div class="phead"><h2>Risk per decision</h2>
-        <span class="key"><span class="ln"></span>Risk score</span>
+    <section class="panel c7 chart">
+      <div class="phead"><h2>Matrix score per call</h2>
+        <span class="key"><span class="ln"></span>Matrix score</span>
         <span class="key"><span class="pt"></span>Blocked</span></div>
       <p class="sub">Most recent 300 decisions. Hover, or focus and use the arrow keys, for details.</p>
       <div id="risk"></div>
     </section>
-    <section class="panel c4 chart">
-      <h2>Decision latency</h2><p class="sub" id="latSub">Milliseconds per decision</p>
-      <div id="lat"></div>
-    </section>
-
     <section class="panel c12">
-      <h2>Flagged calls</h2><p class="sub">Latest 30 decisions that were not a plain allow. Select one to inspect it.</p>
+      <h2>Flagged calls</h2><p class="sub">Select a monitored, stepped-up, or blocked call to see why.</p>
       <div class="tbl-wrap" style="max-height:330px">
         <table aria-label="Flagged calls">
-          <thead><tr><th>Time</th><th>Agent</th><th>Tool</th><th>Decision</th><th class="num">Risk</th><th>Signals</th></tr></thead>
+          <thead><tr><th>Time</th><th>Agent</th><th>Tool</th><th>Decision</th><th class="num">Score</th><th>Evidence</th></tr></thead>
           <tbody id="flagged"></tbody>
         </table>
       </div>
@@ -255,7 +239,7 @@
         <div>
           <div class="tbl-wrap" id="xwrap" tabindex="0" aria-label="Audit records">
             <table>
-              <thead><tr><th class="num">Seq</th><th>Time</th><th>Event</th><th>Agent</th><th>Tool</th><th>Decision</th><th class="num">Risk</th></tr></thead>
+              <thead><tr><th class="num">Seq</th><th>Time</th><th>Event</th><th>Agent</th><th>Tool</th><th>Decision</th><th class="num">Score</th></tr></thead>
               <tbody id="xrows"></tbody>
             </table>
           </div>
@@ -266,7 +250,7 @@
     </section>
 
     <section class="panel c12">
-      <h2>Policy</h2><p class="sub">Saved changes are written atomically; the standalone broker hot-reloads them and records the reload in the audit log. (The Sentinel kit broker reloads its own mybroker/policy.yaml, not this file.)</p>
+      <h2>Matrix policy</h2><p class="sub">The broker applies valid edits on the next call and records each reload in the audit log.</p>
       <div class="poltools">
         <button id="polSave" class="btn primary" disabled>Save policy</button>
         <button id="polRevert" class="btn">Reload from disk</button>
@@ -287,11 +271,11 @@
 // details). Nothing below uses innerHTML with data: every string reaches the
 // DOM through textContent / setAttribute via el() and svg().
 // ---------------------------------------------------------------------------
-const DECISIONS = ["ALLOW","ALLOW_WITH_MONITORING","STEP_UP_VALIDATION","BLOCK"];
+const DECISIONS = ["ALLOW","MONITOR","STEP_UP","BLOCK"];
 const META = {
   ALLOW:                 {short:"Allow",   color:"--good",     ink:"#fff"},
-  ALLOW_WITH_MONITORING: {short:"Monitor", color:"--warning",  ink:"#0b0b0b"},
-  STEP_UP_VALIDATION:    {short:"Step-up", color:"--serious",  ink:"#fff"},
+  MONITOR: {short:"Monitor", color:"--warning",  ink:"#0b0b0b"},
+  STEP_UP:    {short:"Step-up", color:"--serious",  ink:"#fff"},
   BLOCK:                 {short:"Block",   color:"--critical", ink:"#fff"},
 };
 const INTEGRITY = new Set(["chain_hash","prev_hash","signature"]);
@@ -331,9 +315,9 @@ function quantile(xs, q) {
 // Status shapes differ in form, not only color: check, ring, triangle, cross.
 const ICON_SHAPES = {
   ALLOW: [["path", {d: "M2.2 6.4 4.9 9.1 9.8 3.2", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round"}]],
-  ALLOW_WITH_MONITORING: [["circle", {cx: 6, cy: 6, r: 4.2, fill: "none", stroke: "currentColor", "stroke-width": 1.8}],
+  MONITOR: [["circle", {cx: 6, cy: 6, r: 4.2, fill: "none", stroke: "currentColor", "stroke-width": 1.8}],
                           ["circle", {cx: 6, cy: 6, r: 1.7, fill: "currentColor"}]],
-  STEP_UP_VALIDATION: [["path", {d: "M6 1.3 11 10.4H1Z", fill: "currentColor", "stroke-linejoin": "round"}]],
+  STEP_UP: [["path", {d: "M6 1.3 11 10.4H1Z", fill: "currentColor", "stroke-linejoin": "round"}]],
   BLOCK: [["path", {d: "M2.8 2.8 9.2 9.2M9.2 2.8 2.8 9.2", fill: "none", stroke: "currentColor", "stroke-width": 2.1, "stroke-linecap": "round"}]],
 };
 function icon(d) {
@@ -445,46 +429,15 @@ function renderMix(dec) {
   requestAnimationFrame(() => segs.forEach(s => { if (s.scrollWidth > s.clientWidth) s.textContent = ""; }));
 }
 
-function renderTrust(dec) {
-  const host = $("trust");
-  const latest = new Map();
-  dec.forEach(r => { if (r.agent != null && typeof r.trust === "number") latest.set(String(r.agent), r.trust); });
-  if (!latest.size) { host.replaceChildren(el("div", {class: "empty", text: "No agent activity in this range."})); return; }
-  const rows = [...latest].sort((a, b) => a[1] - b[1]);
-  const shown = rows.slice(0, 10);
-  const grid = el("div", {class: "meters"});
-  for (const [agent, t] of shown) {
-    const sev = t >= 60 ? "--good" : t >= 40 ? "--warning" : "--critical";
-    const word = t >= 60 ? "healthy" : t >= 40 ? "watch" : "low";
-    grid.append(
-      el("div", {class: "name", title: agent, text: agent}),
-      el("div", {class: "track", role: "meter", "aria-valuemin": "0", "aria-valuemax": "100",
-        "aria-valuenow": String(Math.round(t)), "aria-label": `${agent} trust ${Math.round(t)} (${word})`,
-        style: `background:color-mix(in srgb, var(${sev}) 18%, transparent)`},
-        el("div", {class: "fill", style: `width:${Math.max(0, Math.min(100, t))}%; background:var(${sev})`})),
-      el("div", {class: "val", title: word, text: Math.round(t)}));
-  }
-  host.replaceChildren(grid, rows.length > shown.length
-    ? el("div", {class: "more", text: `+ ${rows.length - shown.length} more agents with higher trust`}) : "");
-}
-
-// Round tick step first (1 / 2 / 2.5 / 5 x 10^n), then the axis max from it,
-// so every tick label is a clean number.
-function niceStep(v, n = 4) {
-  if (!(v > 0)) return 0.25;
-  const raw = v / n, p = 10 ** Math.floor(Math.log10(raw));
-  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= raw) return m * p;
-  return 10 * p;
-}
-
 // Single-series line with a crosshair tooltip. One axis, always.
-function lineChart(host, pts, {yMax, fmt, color, wash, marker, tipRows}) {
+function renderRisk(dec) {
+  const host = $("risk"), color = css("--accent");
+  const pts = dec.slice(-MAX_CHART).filter(r => typeof r.risk_score === "number").map(r => ({v: r.risk_score, r}));
   if (!pts.length) { host.replaceChildren(el("div", {class: "empty", text: "No decisions in this range."})); return; }
   const W = Math.max(260, host.clientWidth || 600), H = 210;
   const m = {l: 40, r: 10, t: 10, b: 24};
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
-  const stepY = yMax ? yMax / 4 : niceStep(Math.max(...pts.map(p => p.v)));
-  const max = yMax ?? stepY * Math.max(1, Math.ceil(Math.max(...pts.map(p => p.v)) / stepY));
+  const max = 100, stepY = 25;
   const step = pts.length > 1 ? iw / (pts.length - 1) : 0;
   const X = i => m.l + (pts.length > 1 ? i * step : iw / 2), Y = v => m.t + ih - (v / max) * ih;
   const root = svg("svg", {viewBox: `0 0 ${W} ${H}`, height: H, tabindex: "0", role: "img",
@@ -492,15 +445,15 @@ function lineChart(host, pts, {yMax, fmt, color, wash, marker, tipRows}) {
   for (let k = 0; k * stepY <= max + 1e-9; k++) {
     const v = k * stepY, y = Y(v);
     root.append(svg("line", {class: k ? "grid-line" : "axis-line", x1: m.l, x2: W - m.r, y1: y, y2: y}));
-    root.append(svg("text", {class: "tick", x: m.l - 6, y: y + 4, "text-anchor": "end"}, fmt(v)));
+    root.append(svg("text", {class: "tick", x: m.l - 6, y: y + 4, "text-anchor": "end"}, v));
   }
   root.append(svg("text", {class: "tick", x: m.l, y: H - 6}, clock(pts[0].r.ts)));
   if (pts.length > 1) root.append(svg("text", {class: "tick", x: W - m.r, y: H - 6, "text-anchor": "end"}, clock(pts.at(-1).r.ts)));
   const d = pts.map((p, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(p.v).toFixed(1)}`).join("");
-  if (wash) root.append(svg("path", {d: `${d}L${X(pts.length - 1)},${Y(0)}L${X(0)},${Y(0)}Z`, fill: color, "fill-opacity": .1}));
+  root.append(svg("path", {d: `${d}L${X(pts.length - 1)},${Y(0)}L${X(0)},${Y(0)}Z`, fill: color, "fill-opacity": .1}));
   root.append(svg("path", {d, fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round"}));
   const surface = css("--surface");
-  if (marker) pts.forEach((p, i) => { if (marker(p)) root.append(svg("circle",
+  pts.forEach((p, i) => { if (p.r.decision === "BLOCK") root.append(svg("circle",
     {cx: X(i), cy: Y(p.v), r: 4, fill: css("--critical"), stroke: surface, "stroke-width": 2})); });
   // hover layer
   const cross = svg("line", {class: "axis-line", y1: m.t, y2: m.t + ih, visibility: "hidden"});
@@ -515,7 +468,8 @@ function lineChart(host, pts, {yMax, fmt, color, wash, marker, tipRows}) {
     cross.setAttribute("x1", x); cross.setAttribute("x2", x);
     focus.setAttribute("cx", x); focus.setAttribute("cy", y);
     const b = root.getBoundingClientRect(), s = b.width / W;
-    showTip(cx ?? b.left + x * s, cy ?? b.top + y * s, `#${p.r.seq ?? "?"} · ${fmtTime(p.r.ts)}`, tipRows(p, color));
+    showTip(cx ?? b.left + x * s, cy ?? b.top + y * s, `#${p.r.seq ?? "?"} · ${fmtTime(p.r.ts)}`, [[String(p.v), "matrix score", color], [META[p.r.decision]?.short ?? p.r.decision ?? "-", "decision"],
+             [p.r.agent ?? "-", "agent"], [p.r.tool ?? "-", "tool"]]);
   };
   const off = () => { cross.setAttribute("visibility", "hidden"); focus.setAttribute("visibility", "hidden"); hideTip(); };
   hit.addEventListener("pointermove", e => {
@@ -532,23 +486,6 @@ function lineChart(host, pts, {yMax, fmt, color, wash, marker, tipRows}) {
   host.replaceChildren(root);
 }
 
-function renderRisk(dec) {
-  const pts = dec.slice(-MAX_CHART).filter(r => typeof r.risk === "number").map(r => ({v: r.risk, r}));
-  lineChart($("risk"), pts, {yMax: 100, fmt: v => Math.round(v), color: css("--accent"), wash: true,
-    marker: p => p.r.decision === "BLOCK",
-    tipRows: (p, c) => [[String(p.v), "risk", c], [String(META[p.r.decision]?.short ?? p.r.decision ?? "-"), "decision", p.r.decision in META ? `var(${META[p.r.decision].color})` : null],
-                        [String(p.r.agent ?? "-"), "agent"], [String(p.r.tool ?? "-"), "tool"]]});
-}
-function renderLatency(dec) {
-  const pts = dec.slice(-MAX_CHART).filter(r => typeof r.latency_ms === "number").map(r => ({v: r.latency_ms, r}));
-  const vals = pts.map(p => p.v);
-  $("latSub").textContent = vals.length
-    ? `Milliseconds per decision · p50 ${quantile(vals, .5).toFixed(1)} · p95 ${quantile(vals, .95).toFixed(1)}`
-    : "Milliseconds per decision";
-  lineChart($("lat"), pts, {fmt: v => String(+v.toFixed(2)), color: css("--accent"),
-    tipRows: (p, c) => [[`${p.v} ms`, "latency", c], [String(p.r.tool ?? "-"), "tool"]]});
-}
-
 // ---------------------------------------------------------------------------
 // KPIs, tables, detail
 // ---------------------------------------------------------------------------
@@ -557,16 +494,13 @@ function renderKpis(dec) {
   const agents = new Set(dec.map(r => r.agent)).size;
   $("kCalls").textContent = num(n);
   $("kCallsD").textContent = `${agents} agent${agents === 1 ? "" : "s"}`;
-  for (const [id, d] of [["kBlock", "BLOCK"], ["kStep", "STEP_UP_VALIDATION"], ["kMon", "ALLOW_WITH_MONITORING"]]) {
+  for (const [id, d] of [["kBlock", "BLOCK"], ["kStep", "STEP_UP"], ["kMon", "MONITOR"]]) {
     const k = c(d);
     $(id).textContent = num(k); $(id + "D").textContent = `${pct(k, n)} of decisions`;
   }
-  const risks = dec.map(r => r.risk).filter(v => typeof v === "number");
-  const lats = dec.map(r => r.latency_ms).filter(v => typeof v === "number");
+  const risks = dec.map(r => r.risk_score).filter(v => typeof v === "number");
   $("kRisk").textContent = risks.length ? quantile(risks, .5) : "-";
   $("kRiskD").textContent = risks.length ? `max ${Math.max(...risks)}` : " ";
-  $("kLat").textContent = lats.length ? `${quantile(lats, .95).toFixed(1)} ms` : "-";
-  $("kLatD").textContent = lats.length ? `p50 ${quantile(lats, .5).toFixed(1)} ms` : " ";
 }
 
 function riskCell(v) {
@@ -582,8 +516,9 @@ function renderFlagged(dec) {
   body.replaceChildren(...rows.map(r => el("tr", {tabindex: "0", onclick: () => select(r._i, true),
       onkeydown: e => { if (e.key === "Enter") select(r._i, true); }},
     el("td", {text: fmtTime(r.ts)}), el("td", {class: "trunc", text: r.agent ?? ""}),
-    el("td", {class: "trunc", text: r.tool ?? ""}), el("td", {}, statusTag(r.decision)), riskCell(r.risk),
-    el("td", {class: "sig", text: (r.signals || []).join(", ") || "-"}))));
+    el("td", {class: "trunc", text: r.tool ?? ""}), el("td", {}, statusTag(r.decision)), riskCell(r.risk_score),
+    el("td", {class: "sig", text: (Array.isArray(r.signals) ? r.signals : [])
+      .map(signal => signal?.name).filter(Boolean).join(", ") || "-"}))));
 }
 
 let xrowsIdx = [];
@@ -594,7 +529,7 @@ function renderExplorer(rows) {
       onclick: () => select(r._i)},
     el("td", {class: "num", text: r.seq ?? ""}), el("td", {text: fmtTime(r.ts)}), el("td", {text: r.event ?? ""}),
     el("td", {class: "trunc", text: r.agent ?? ""}), el("td", {class: "trunc", text: r.tool ?? ""}),
-    el("td", {}, statusTag(r.decision)), riskCell(r.risk))));
+    el("td", {}, statusTag(r.decision)), riskCell(r.risk_score))));
   if (!shown.length) $("xrows").replaceChildren(el("tr", {}, el("td", {colspan: 7, class: "empty",
     text: all.length ? "No records match these filters." : "Waiting for the broker to write its first record…"})));
   $("xcount").textContent = rows.length > MAX_ROWS
@@ -616,7 +551,7 @@ function select(i, scroll) {
 function renderDetail() {
   const host = $("detail"), r = all[selected];
   if (!r) { host.replaceChildren(el("div", {class: "empty", text: "Select a record to see every field."})); return; }
-  const fields = Object.entries(r).filter(([k]) => k !== "_i");
+  const fields = Object.entries(r).filter(([k]) => k !== "_i" && k !== "explanation");
   const pair = ([k, v]) => [el("dt", {text: k}), el("dd", {text: typeof v === "string" ? v : JSON.stringify(v, null, 1)})];
   const main = fields.filter(([k]) => !INTEGRITY.has(k)), integ = fields.filter(([k]) => INTEGRITY.has(k));
   const copy = el("button", {class: "btn", text: "Copy JSON", onclick: async () => {
@@ -628,6 +563,7 @@ function renderDetail() {
   host.replaceChildren(
     el("div", {class: "dhead"}, el("strong", {text: `Record #${r.seq ?? "?"}`}), statusTag(r.decision),
        el("span", {class: "spacer"}), copy),
+    r.explanation ? el("p", {class: "sub", text: r.explanation}) : "",
     el("dl", {}, main.flatMap(pair)),
     integ.length ? el("hr") : "", integ.length ? el("dl", {class: "integrity"}, integ.flatMap(pair)) : "");
 }
@@ -654,8 +590,8 @@ function render(force) {
   syncOptions("fAgent", new Set(all.map(r => r.agent).filter(v => v != null).map(String)), filt.agent, "All agents");
   syncOptions("fTool", new Set(all.map(r => r.tool).filter(v => v != null).map(String)), filt.tool, "All tools");
   const rows = all.filter(r => matches(r, now));
-  const dec = rows.filter(r => r.event === "decision");
-  renderKpis(dec); renderMix(dec); renderTrust(dec); renderRisk(dec); renderLatency(dec);
+  const dec = rows.filter(r => r.event === "call");
+  renderKpis(dec); renderMix(dec); renderRisk(dec);
   renderFlagged(dec); renderExplorer(rows); renderDetail();
   const active = filt.range || filt.decisions.size || filt.agent || filt.tool || filt.q;
   $("scope").textContent = active ? `${num(rows.length)} of ${num(all.length)} records` : "";
@@ -665,12 +601,15 @@ function render(force) {
 // ---------------------------------------------------------------------------
 // data: incremental fetch, verified against the hash chain
 // ---------------------------------------------------------------------------
+let polling = false;
 async function poll() {
+  if (polling) return;
+  polling = true;
   try {
     const last = all.at(-1);
     const q = new URLSearchParams({after: all.length});
     if (last?.chain_hash) q.set("head", last.chain_hash);
-    const resp = await fetch("/api/records?" + q, {cache: "no-store"});
+    const resp = await fetch("/api/records?" + q, {cache: "no-store", signal: AbortSignal.timeout(10000)});
     if (!resp.ok) throw new Error(resp.status);
     const data = await resp.json();
     // offset 0 while we hold records = the log was truncated or rewritten
@@ -683,6 +622,8 @@ async function poll() {
     render();
   } catch (e) {
     setLive(true);
+  } finally {
+    polling = false;
   }
 }
 
@@ -791,7 +732,7 @@ async function savePolicy() {
   try {
     const resp = await (await fetch("/api/policy", {method: "POST",
       headers: {"Content-Type": "application/json"}, body: JSON.stringify({text})})).json();
-    if (resp.ok) { polSaved = text; polMsg(`Saved policy v${resp.version}. The standalone broker hot-reloads it and audits the change.`, "ok"); }
+    if (resp.ok) { polSaved = text; polMsg(`Saved policy v${resp.version}. The broker applies it on the next call.`, "ok"); }
     else polMsg(`Rejected: ${resp.error}`, "err");
   } catch { polMsg("Save failed: server unreachable", "err"); }
   polDirty();
